@@ -974,3 +974,13 @@ button.is-loading::after {
 .page-btn{min-width:36px;height:36px;padding:0 10px;border:1px solid #d5deea;border-radius:10px;background:#fff;font:inherit;font-weight:700;font-size:13px;cursor:pointer;color:#334155}
 .page-btn:hover{background:#eef3fb;border-color:#c5d4ef;color:var(--p,#1e4a8c)}
 .page-btn.active{background:var(--p,#1e4a8c);border-color:var(--p,#1e4a8c);color:#fff}
+
+
+/* ===== FIX CUOI: an menu desktop tren dien thoai ===== */
+@media screen and (max-width: 900px) {
+  /* #homeNav co ID nen uu tien cao hon .ph-nav; phai an truc tiep theo ID */
+  #homeNav { display: none !important; }
+  #pubBurger { display: inline-flex !important; align-items: center; justify-content: center; }
+  #homeMnav { display: none !important; }
+  #homeMnav:not(.hidden) { display: flex !important; }
+}
