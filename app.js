@@ -753,22 +753,29 @@
     var title = wrap.getAttribute('data-name') || 'Nội dung HTML';
     var titleEl = el('embedFsTitle');
     if (titleEl) titleEl.textContent = title;
-    var srcFrame = wrap.querySelector('iframe.media-embed-frame');
     var dst = el('embedFsFrame');
     if (!dst) return;
-    // Ưu tiên copy src (blob) — giữ nguyên nội dung đang chạy
-    if (srcFrame && srcFrame.src) {
-      dst.src = srcFrame.src;
-    } else if (srcFrame && srcFrame.getAttribute('srcdoc')) {
-      dst.srcdoc = srcFrame.getAttribute('srcdoc');
-    } else {
-      var b64 = wrap.getAttribute('data-html-b64') || '';
-      if (b64 && typeof b64ToUtf8 === 'function') {
-        try {
-          var html = b64ToUtf8(b64);
-          var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-          dst.src = URL.createObjectURL(blob);
-        } catch (err) {}
+    // Không dùng blob URL đã revoke của iframe gốc — tạo lại từ data-html-b64
+    try { if (dst.src && dst.src.indexOf('blob:') === 0) URL.revokeObjectURL(dst.src); } catch (e0) {}
+    dst.removeAttribute('src');
+    dst.removeAttribute('srcdoc');
+    var html = '';
+    var b64 = wrap.getAttribute('data-html-b64') || '';
+    if (b64) {
+      try { html = b64ToUtf8(b64); } catch (e1) { html = ''; }
+    }
+    if (!html) {
+      var srcFrame = wrap.querySelector('iframe.media-embed-frame');
+      if (srcFrame && srcFrame.getAttribute('srcdoc')) html = srcFrame.getAttribute('srcdoc') || '';
+    }
+    if (html) {
+      try {
+        var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        dst.onload = function () { try { URL.revokeObjectURL(url); } catch (e2) {} };
+        dst.src = url;
+      } catch (err) {
+        dst.setAttribute('srcdoc', html);
       }
     }
     box.classList.remove('hidden');
@@ -800,7 +807,6 @@
       '<div class="img-lightbox-panel" role="dialog" aria-modal="true">' +
       '<button type="button" class="img-lightbox-x" data-close="1" aria-label="Đóng">×</button>' +
       '<img class="img-lightbox-img" alt="Xem ảnh">' +
-      '<div class="img-lightbox-cap">Bấm ra ngoài hoặc × để đóng</div>' +
       '</div>';
     document.body.appendChild(box);
     box.addEventListener('click', function (e) {
