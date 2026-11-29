@@ -712,3 +712,46 @@ button.is-loading::after {
 #homeMnav .nav-drop-menu{position:static;box-shadow:none;border:0;padding-left:12px}
 #homeMnav .nav-drop.nested>.nav-drop-menu{margin-left:0}
 .btn-group{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* ===== Lightbox ảnh (gallery / bài viết) ===== */
+.img-lightbox{
+  position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
+  padding:16px;
+}
+.img-lightbox.hidden{display:none!important}
+.img-lightbox-bg{position:absolute;inset:0;background:rgba(15,23,42,.82);backdrop-filter:blur(4px)}
+.img-lightbox-panel{
+  position:relative;z-index:1;max-width:min(960px,100%);max-height:90vh;
+  display:flex;align-items:center;justify-content:center;
+}
+.img-lightbox-img{
+  max-width:100%;max-height:85vh;border-radius:14px;
+  box-shadow:0 20px 60px rgba(0,0,0,.45);background:#0f172a;
+  object-fit:contain;
+}
+.img-lightbox-x{
+  position:absolute;top:-12px;right:-12px;z-index:2;
+  width:40px;height:40px;border:0;border-radius:50%;
+  background:#fff;color:#0f172a;font-size:24px;line-height:1;
+  cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.25);
+}
+.img-lightbox-x:hover{background:#e2e8f0}
+.gallery-item{cursor:zoom-in}
+
+/* ===== HTML embed fullscreen ===== */
+.media-embed-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.embed-fs-btn{flex-shrink:0;white-space:nowrap}
+.media-embed-wrap.is-fullscreen{
+  position:fixed;inset:0;z-index:190;margin:0;border-radius:0;
+  border:0;display:flex;flex-direction:column;
+  background:#0f172a;
+}
+.media-embed-wrap.is-fullscreen .media-embed-head{
+  background:#1e293b;color:#e2e8f0;padding:12px 16px;flex-shrink:0;
+}
+.media-embed-wrap.is-fullscreen .media-embed-frame{
+  flex:1;width:100%;height:auto;min-height:0;border:0;
+}
+.media-embed-wrap.is-fullscreen .embed-fs-btn{
+  background:#334155;color:#fff;border-color:#475569;
+}
