@@ -1053,17 +1053,54 @@
       window.open(m.url, m.openMode === 'SAME' ? '_self' : '_blank', 'noopener');
       return;
     }
-    // Nội dung theo danh mục = tên menu
-    var list = postsByCategory(m.title);
-    var body = list.length
-      ? '<div class="post-grid">' + list.map(postCard).join('') + '</div>'
-      : '<div class="empty">Chưa có bài trong mục “' + esc(m.title) + '”. Admin hãy đăng bài và chọn đúng danh mục.</div>';
+    // Nội dung theo danh mục = tên menu, có phân trang
+    renderMenuPosts(m.title, 1);
+  }
+
+  /** Bài theo menu: giới hạn menuPostLimit (mặc định 8), phân trang 1,2,3… */
+  function renderMenuPosts(menuTitle, page) {
+    var list = postsByCategory(menuTitle);
+    var per = cfgNum('menuPostLimit', 8);
+    if (!per || per < 1) per = 8;
+    page = Math.max(1, Number(page) || 1);
+    var total = list.length;
+    var pages = Math.max(1, Math.ceil(total / per));
+    if (page > pages) page = pages;
+    var start = (page - 1) * per;
+    var slice = list.slice(start, start + per);
+
+    var body;
+    if (!total) {
+      body = '<div class="empty">Chưa có bài trong mục “' + esc(menuTitle) + '”. Admin hãy đăng bài và chọn đúng danh mục.</div>';
+    } else {
+      body = '<div class="post-grid">' + slice.map(postCard).join('') + '</div>';
+      if (pages > 1) {
+        var nums = '';
+        for (var i = 1; i <= pages; i++) {
+          nums += '<button type="button" class="page-btn' + (i === page ? ' active' : '') + '" data-page="' + i + '">' + i + '</button>';
+        }
+        body +=
+          '<div class="pager" role="navigation" aria-label="Phân trang">' +
+          '<span class="pager-info">Trang ' + page + '/' + pages + ' · ' + total + ' bài</span>' +
+          '<div class="pager-nums">' + nums + '</div></div>';
+      } else {
+        body += '<p class="dim pager-info-solo">' + total + ' bài</p>';
+      }
+    }
+
     setHtml('#publicMain',
       '<div class="page-head"><button type="button" class="btn btn-outline btn-sm" id="backHome">← Trang chủ</button>' +
-      '<h1>' + esc(m.title) + '</h1></div>' + body);
+      '<h1>' + esc(menuTitle) + '</h1></div>' + body);
     var bh = el('backHome');
     if (bh) bh.onclick = renderPublicHome;
     bindPostClicks('#publicMain');
+    $$('#publicMain .page-btn').forEach(function (btn) {
+      btn.onclick = function () {
+        var p = Number(btn.getAttribute('data-page')) || 1;
+        renderMenuPosts(menuTitle, p);
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+      };
+    });
   }
 
   function renderPublicHome() {
@@ -2336,6 +2373,7 @@
       field('Số ảnh gallery', 'galleryCount', String(gCount), 'number') +
       field('Số tin mới nhất', 'homeNewsLimit', c.homeNewsLimit || '6', 'number') +
       field('Số thông báo', 'homeNoticeLimit', c.homeNoticeLimit || '5', 'number') +
+      field('Số bài mỗi menu (phân trang)', 'menuPostLimit', c.menuPostLimit || '8', 'number') +
       field('Số tin API', 'homePostLimit', c.homePostLimit || '100', 'number') +
       field('ID thư mục Drive', 'driveFolderId', c.driveFolderId) +
       '</div></div>' +
@@ -2358,7 +2396,7 @@
       var fd = new FormData(e.target);
       var config = {};
       ['schoolName','logoUrl','address','phone','email','welcomeTitle','welcomeText','introHtml',
-        'homeAppsLimit','galleryCount','homeNewsLimit','homeNoticeLimit','homePostLimit','driveFolderId','bannerUrl',
+        'homeAppsLimit','galleryCount','homeNewsLimit','homeNoticeLimit','menuPostLimit','homePostLimit','driveFolderId','bannerUrl',
         'homeOrderIntro','homeOrderApps','homeOrderGallery','homeOrderNews','homeOrderNotice','homeOrderContact'
       ].forEach(function (k) { if (fd.has(k)) config[k] = fd.get(k); });
       for (var i = 1; i <= 12; i++) if (fd.has('gallery' + i)) config['gallery' + i] = fd.get('gallery' + i);
