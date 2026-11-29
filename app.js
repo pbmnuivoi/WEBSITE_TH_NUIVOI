@@ -1480,10 +1480,11 @@
       if (myToken !== sideNavToken) return; // đã chuyển menu khác
       if (!Array.isArray(posts)) posts = state.posts || [];
       state._allPosts = posts;
-      function draw(filter, fromD, toD) {
+      function draw(filter, fromD, toD, pageNo) {
         var q = (filter || '').toLowerCase().trim();
         fromD = fromD || '';
         toD = toD || '';
+        pageNo = Math.max(1, Number(pageNo) || 1);
         var list = posts.filter(function (p) {
           var dt = (p.publishedAt || p.createdAt || p.updatedAt || '').toString().slice(0, 10);
           if (fromD && dt && dt < fromD) return false;
@@ -1491,7 +1492,12 @@
           if (!q) return true;
           return (p.title + ' ' + p.category + ' ' + (p.summary || '')).toLowerCase().indexOf(q) >= 0;
         });
-        var rows = list.map(function (p) {
+        // Admin: mỗi trang tối đa 10 bài viết, phân trang theo kết quả lọc.
+        var pageSize = 10;
+        var totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+        pageNo = Math.min(pageNo, totalPages);
+        var pagePosts = list.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+        var rows = pagePosts.map(function (p) {
           var dt = (p.publishedAt || p.createdAt || p.updatedAt || '').toString().slice(0, 10);
           return '<tr><td><b>' + esc(p.title) + '</b><div class="dim" style="font-size:11px">' +
             esc(p.category || '') + ' · ' + esc(p.status || '') + ' · ' + esc(dt || '—') + '</div></td>' +
@@ -1499,6 +1505,31 @@
             '<button type="button" class="btn-sm" data-edit="' + esc(p.postId) + '">Sửa</button>' +
             '<button type="button" class="btn-sm btn-danger" data-del="' + esc(p.postId) + '">Xóa</button></span></td></tr>';
         }).join('');
+        var pagerHtml = '';
+        if (list.length > pageSize) {
+          var pageNumbers = [];
+          // Luôn có các trang đầu, các trang lân cận trang hiện tại và trang cuối.
+          [1, 2, 3, pageNo - 1, pageNo, pageNo + 1, totalPages].forEach(function (n) {
+            if (n >= 1 && n <= totalPages && pageNumbers.indexOf(n) < 0) pageNumbers.push(n);
+          });
+          pageNumbers.sort(function (a, b) { return a - b; });
+          var last = 0;
+          var buttons = pageNumbers.map(function (n) {
+            var html = '';
+            if (last && n - last > 1) html += '<span class="dim" style="padding:0 5px">…</span>';
+            html += '<button type="button" class="page-btn' + (n === pageNo ? ' active' : '') +
+              '" data-post-page="' + n + '">' + n + '</button>';
+            last = n;
+            return html;
+          }).join('');
+          if (pageNo < totalPages) {
+            buttons += '<button type="button" class="page-btn" data-post-page="' + totalPages + '">Cuối</button>';
+          }
+          pagerHtml = '<div class="pager"><div class="pager-info">Trang ' + pageNo + '/' + totalPages +
+            ' · ' + list.length + ' bài viết</div><div class="pager-nums">' + buttons + '</div></div>';
+        } else if (list.length) {
+          pagerHtml = '<p class="pager-info-solo">Hiển thị ' + list.length + ' bài viết</p>';
+        }
         setHtml('#workMain',
           '<div class="panel"><div class="toolbar"><h3 style="margin:0">Bài viết</h3>' +
           '<button type="button" class="btn btn-primary" id="btnNewPost">+ Viết bài</button></div>' +
@@ -1510,19 +1541,24 @@
           (rows
             ? '<div class="table-wrap"><table class="table"><thead><tr><th>Bài (ngày)</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
             : '<div class="empty">Không có bài phù hợp.</div>') +
+          pagerHtml +
           '<p class="dim" style="margin-top:10px">Lọc theo từ khóa và khoảng ngày đăng.</p></div>');
         el('btnNewPost').onclick = function () { renderPostForm(null); };
-        function rerun() {
+        function rerun(nextPage) {
           draw(
             (el('postSearch') && el('postSearch').value) || '',
             (el('dateFrom') && el('dateFrom').value) || '',
-            (el('dateTo') && el('dateTo').value) || ''
+            (el('dateTo') && el('dateTo').value) || '',
+            nextPage || 1
           );
         }
         var se = el('postSearch');
         if (se) se.onkeydown = function (ev) { if (ev.key === 'Enter') rerun(); };
         var bf = el('btnFilterDate');
         if (bf) bf.onclick = rerun;
+        $$('#workMain [data-post-page]').forEach(function (b) {
+          b.onclick = function () { rerun(Number(b.getAttribute('data-post-page')) || 1); };
+        });
 
         $$('#workMain [data-edit]').forEach(function (b) {
           b.onclick = function () {
@@ -1539,7 +1575,7 @@
           };
         });
       }
-      draw('');
+      draw('', '', '', 1);
     }).catch(function (e) {
       setHtml('#workMain', '<div class="panel"><p class="err">' + esc(e.message) + '</p></div>');
     });
