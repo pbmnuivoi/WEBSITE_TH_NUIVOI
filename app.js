@@ -1010,19 +1010,28 @@
     function navItem(m) {
       var sub = kids(m.menuId);
       if (!sub.length) {
-        return '<button type="button" class="nav-item" data-home="' + esc(m.menuId) + '"><span>' + icon(m.icon) + '</span> ' + esc(m.title) + '</button>';
+        return '<button type="button" class="nav-item" data-home="' + esc(m.menuId) + '">' +
+          '<span class="nav-ico">' + icon(m.icon) + '</span>' +
+          '<span class="nav-label">' + esc(m.title) + '</span></button>';
       }
       return '<div class="nav-drop">' +
-        '<button type="button" class="nav-item nav-drop-btn" data-home="' + esc(m.menuId) + '"><span>' + icon(m.icon) + '</span> ' + esc(m.title) + ' <span class="caret">▾</span></button>' +
-        '<div class="nav-drop-menu">' + sub.map(function (c) {
+        '<button type="button" class="nav-item nav-drop-btn" data-home="' + esc(m.menuId) + '" aria-haspopup="true">' +
+        '<span class="nav-ico">' + icon(m.icon) + '</span>' +
+        '<span class="nav-label">' + esc(m.title) + '</span>' +
+        '<span class="nav-chev" aria-hidden="true"></span></button>' +
+        '<div class="nav-drop-menu" role="menu">' + sub.map(function (c) {
           var sub2 = kids(c.menuId);
           if (!sub2.length) {
-            return '<button type="button" class="nav-sub" data-home="' + esc(c.menuId) + '">' + esc(c.title) + '</button>';
+            return '<button type="button" class="nav-sub" data-home="' + esc(c.menuId) + '" role="menuitem">' +
+              '<span class="nav-sub-dot"></span><span class="nav-label">' + esc(c.title) + '</span></button>';
           }
           return '<div class="nav-drop nested">' +
-            '<button type="button" class="nav-sub nav-drop-btn" data-home="' + esc(c.menuId) + '">' + esc(c.title) + ' ▸</button>' +
-            '<div class="nav-drop-menu">' + sub2.map(function (g) {
-              return '<button type="button" class="nav-sub" data-home="' + esc(g.menuId) + '">' + esc(g.title) + '</button>';
+            '<button type="button" class="nav-sub nav-drop-btn" data-home="' + esc(c.menuId) + '" aria-haspopup="true">' +
+            '<span class="nav-sub-dot"></span><span class="nav-label">' + esc(c.title) + '</span>' +
+            '<span class="nav-chev side" aria-hidden="true"></span></button>' +
+            '<div class="nav-drop-menu" role="menu">' + sub2.map(function (g) {
+              return '<button type="button" class="nav-sub" data-home="' + esc(g.menuId) + '" role="menuitem">' +
+                '<span class="nav-sub-dot"></span><span class="nav-label">' + esc(g.title) + '</span></button>';
             }).join('') + '</div></div>';
         }).join('') + '</div></div>';
     }
@@ -1032,13 +1041,26 @@
     setHtml('#homeMnav', html || '');
     $$('#homeNav [data-home], #homeMnav [data-home]').forEach(function (b) {
       b.onclick = function (e) {
-        // Nếu có menu con và bấm vào nút cha trên mobile: toggle
         var drop = b.closest('.nav-drop');
-        if (drop && b.classList.contains('nav-drop-btn') && window.matchMedia('(max-width: 800px)').matches) {
+        var isMobile = window.matchMedia('(max-width: 900px)').matches;
+        // Mobile / touch: menu cha chỉ xổ con, không nhảy trang ngay
+        if (drop && b.classList.contains('nav-drop-btn') && (isMobile || e.detail === 0)) {
+          e.preventDefault();
+          e.stopPropagation();
           var open = drop.classList.contains('open');
-          $$('#homeNav .nav-drop, #homeMnav .nav-drop').forEach(function (d) { d.classList.remove('open'); });
+          // đóng anh em cùng cấp
+          var parent = drop.parentNode;
+          if (parent) {
+            $$('.nav-drop.open', parent).forEach(function (d) {
+              if (d !== drop) d.classList.remove('open');
+            });
+          }
           if (!open) drop.classList.add('open');
-          // vẫn điều hướng theo menu cha
+          else drop.classList.remove('open');
+          return;
+        }
+        if (drop && b.classList.contains('nav-drop-btn') && !isMobile) {
+          // Desktop: bấm title cha vẫn vào mục cha
         }
         hide('#homeMnav');
         navHome(b.getAttribute('data-home'));
