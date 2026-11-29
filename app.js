@@ -572,22 +572,28 @@
   function buildPdfEmbed(url, title) {
     url = String(url || '').trim();
     if (!url) return '';
-    // Drive file → dùng preview
+    // PDF trên Google Drive phải dùng /preview; tuyệt đối không dùng URL lh3
+    // dành cho ảnh (lh3.googleusercontent.com/...=w1600).
     var id = '';
-    var m1 = url.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
-    var m2 = url.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
-    var m3 = url.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
-    if (m1) id = m1[1];
-    else if (m2) id = m2[1];
-    else if (m3) id = m3[1];
+    var m = url.match(/[?&]id=([a-zA-Z0-9_-]{10,})/) ||
+      url.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{10,})/) ||
+      url.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (m) id = m[1];
+    var isDrive = !!id || /drive\.google\.com/i.test(url);
     var src = id
       ? 'https://drive.google.com/file/d/' + id + '/preview'
       : url;
+    // Link Drive dạng open?id=... nhưng chưa lấy được ID thì chuẩn hóa lại.
+    if (!id && isDrive) src = url.replace(/\/view(?:\?.*)?$/i, '/preview');
     var label = title || 'Tài liệu PDF';
+    var openUrl = id
+      ? 'https://drive.google.com/file/d/' + id + '/view'
+      : url;
     return '<div class="media-pdf">' +
       '<div class="media-pdf-head"><span>📄 ' + esc(label) + '</span>' +
-      '<a href="' + esc(url) + '" target="_blank" rel="noopener">Mở / tải xuống</a></div>' +
-      '<iframe src="' + esc(src) + '" title="' + esc(label) + '" loading="lazy" allowfullscreen></iframe></div>';
+      '<a href="' + esc(openUrl) + '" target="_blank" rel="noopener">Mở / tải xuống</a></div>' +
+      '<iframe src="' + esc(src) + '" title="' + esc(label) + '" loading="lazy" allow="autoplay" allowfullscreen></iframe>' +
+      '<noscript><p><a href="' + esc(openUrl) + '" target="_blank" rel="noopener">Mở tài liệu PDF</a></p></noscript></div>';
   }
 
   /** Escape HTML để đưa vào thuộc tính srcdoc (cách ly hoàn toàn khỏi trang) */
@@ -1742,7 +1748,7 @@
       files.forEach(function (f) {
         chain = chain.then(function () {
           return uploadFileInput(f).then(function (res) {
-            var url = res.url || fixDriveUrl(res.fileId || '');
+            var url = res.url || (res.fileId ? 'https://drive.google.com/file/d/' + res.fileId + '/view' : '');
             pdfItems.push({ url: url, title: f.name || 'Tài liệu PDF' });
             renderPdfList();
           });
