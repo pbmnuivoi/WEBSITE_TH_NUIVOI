@@ -1133,11 +1133,14 @@
     setHtml('#publicMain',
       '<div class="page-head"><button type="button" class="btn btn-outline btn-sm" id="backHome">← Trang chủ</button>' +
       '<h1>' + esc(menuTitle) + '</h1></div>' +
+      '<section class="menu-search-panel" aria-label="Tìm kiếm bài viết">' +
+      '<div class="menu-search-heading"><span class="menu-search-kicker">KHÁM PHÁ NỘI DUNG</span>' +
+      '<span class="menu-search-caption">Tìm nhanh bài viết trong chuyên mục này</span></div>' +
       '<div class="menu-post-search">' +
-      '<span class="menu-post-search-icon" aria-hidden="true">⌕</span>' +
-      '<input type="search" id="menuPostSearch" value="' + esc(keyword) + '" placeholder="Tìm kiếm bài viết trong mục ' + esc(menuTitle) + '..." aria-label="Tìm kiếm bài viết trong mục ' + esc(menuTitle) + '" autocomplete="off">' +
+      '<span class="menu-post-search-icon" aria-hidden="true"></span>' +
+      '<input type="search" id="menuPostSearch" value="' + esc(keyword) + '" placeholder="Nhập tên bài viết hoặc từ khóa..." aria-label="Tìm kiếm bài viết trong mục ' + esc(menuTitle) + '" autocomplete="off">' +
       (keyword ? '<button type="button" id="clearMenuPostSearch" aria-label="Xóa từ khóa" title="Xóa tìm kiếm">×</button>' : '') +
-      '</div>' + body);
+      '</div></section>' + body);
     var bh = el('backHome');
     if (bh) bh.onclick = renderPublicHome;
     var searchInput = el('menuPostSearch');
