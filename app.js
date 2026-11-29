@@ -858,8 +858,8 @@
       : '';
 
     // Giới hạn theo cấu hình admin (Cấu hình & ảnh → Số tin mới nhất / Số thông báo)
-    news = news.slice(0, Math.max(1, maxNews || 6));
-    notices = notices.slice(0, Math.max(1, maxNotice || 5));
+    news = news.slice(0, maxNews);
+    notices = notices.slice(0, maxNotice);
 
     var galleryHtml = gallery.length
       ? '<section class="sec"><div class="sec-h"><h2>Hình ảnh nhà trường</h2></div>' +
