@@ -459,7 +459,7 @@
     return 'https://lh3.googleusercontent.com/d/' + id + '=w1600';
   }
 
-  /** URL dùng hiển thị public: Drive thì fix, còn lại dùng đúng link đã lưu */
+  /** URL dùng hiển thị public: Drive thì fix, còn lại giữ nguyên */
   function publicImgSrc(u) {
     u = String(u || '').trim();
     if (!u) return '';
@@ -469,11 +469,50 @@
     return u;
   }
 
+  /** Chuỗi URL dự phòng khi ảnh Drive / link lỗi (quan trọng khi chưa đăng nhập) */
+  function imgFallbackList(u) {
+    u = String(u || '').trim();
+    var list = [];
+    function add(x) {
+      x = String(x || '').trim();
+      if (x && list.indexOf(x) < 0) list.push(x);
+    }
+    add(u);
+    add(publicImgSrc(u));
+    var id = extractDriveId(u);
+    if (id) {
+      add('https://lh3.googleusercontent.com/d/' + id + '=w1600');
+      add('https://lh3.googleusercontent.com/d/' + id);
+      add('https://drive.google.com/thumbnail?id=' + id + '&sz=w1600');
+      add('https://drive.google.com/uc?export=view&id=' + id);
+    }
+    return list;
+  }
+
+  // Thử lần lượt các URL dự phòng; hết mới gắn no-img
+  window.__thumbFb = function (img) {
+    if (!img) return;
+    var raw = img.getAttribute('data-fbs') || '';
+    var list = raw ? raw.split('|') : [];
+    var i = Number(img.dataset.fbI || 0);
+    if (i < list.length) {
+      img.dataset.fbI = String(i + 1);
+      img.src = list[i];
+      return;
+    }
+    img.style.display = 'none';
+    if (img.parentNode) img.parentNode.classList.add('no-img');
+  };
+
   function imgTag(src, extraClass) {
-    var url = publicImgSrc(src);
+    var list = imgFallbackList(src);
+    if (!list.length) return '';
+    var primary = list[0];
+    var rest = list.slice(1);
     var cls = extraClass ? (' class="' + extraClass + '"') : '';
-    // Không dùng crossorigin — tránh lỗi CORS khiến ảnh biến mất khi chưa login Google
-    return '<img' + cls + ' src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode&&this.parentNode.classList.add(\'no-img\');this.style.display=\'none\'">';
+    var fb = rest.length ? ' data-fbs="' + esc(rest.join('|')) + '"' : '';
+    return '<img' + cls + ' src="' + esc(primary) + '" alt="" loading="lazy" decoding="async"' + fb +
+      ' onerror="window.__thumbFb&&window.__thumbFb(this)">';
   }
 
   function youtubeId(url) {
@@ -661,9 +700,15 @@
   }
 
   function postCard(p) {
-    var src = p.thumbnailUrl ? publicImgSrc(p.thumbnailUrl) : '';
-    var thumb = src
-      ? '<div class="post-thumb"><img src="' + esc(src) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'no-img\')"></div>'
+    // Ảnh minh họa: thử nhiều URL (gốc + Drive) — không cần đăng nhập
+    var thumbSrc = String(p.thumbnailUrl || '').trim();
+    // Nếu không có thumbnail, lấy ảnh đầu trong nội dung bài
+    if (!thumbSrc && p.contentHtml) {
+      var mImg = String(p.contentHtml).match(/src=["'](https?:[^"']+)["']/i);
+      if (mImg) thumbSrc = mImg[1];
+    }
+    var thumb = thumbSrc
+      ? '<div class="post-thumb">' + imgTag(thumbSrc) + '</div>'
       : '<div class="post-thumb no-img"></div>';
     return '<article class="post" data-post="' + esc(p.postId) + '">' + thumb +
       '<div class="post-body"><span class="tag">' + esc(p.category || 'Thông báo') + '</span>' +
@@ -685,6 +730,18 @@
     show('#publicApp'); hide('#workApp');
     paintPublicShell();
     renderPublicHome();
+    // Lấy lại danh sách bài công khai đầy đủ (không phụ thuộc bootstrap admin)
+    api('publicBootstrap', {}).then(function (d) {
+      if (state.mode !== 'public') return;
+      // Giữ user/token nếu đang đăng nhập, chỉ cập nhật dữ liệu public
+      state.config = d.config || state.config;
+      state.menus = d.menus || state.menus;
+      state.apps = d.apps || state.apps;
+      state.categories = d.categories || state.categories;
+      state.posts = d.posts || [];
+      paintPublicShell();
+      renderPublicHome();
+    }).catch(function () { /* giữ dữ liệu cũ nếu lỗi mạng */ });
   }
 
   function paintPublicShell() {
@@ -763,7 +820,11 @@
 
   function renderPublicHome() {
     var cfg = state.config || {};
-    var posts = state.posts || [];
+    // Chỉ bài đã xuất bản (tránh nhầm bản nháp khi admin vừa bootstrap)
+    var posts = (state.posts || []).filter(function (p) {
+      var st = String(p.status || 'PUBLISHED').toUpperCase();
+      return st === 'PUBLISHED' || st === '';
+    });
     var news = posts.filter(function (p) {
       var c = String(p.category || '').toLowerCase();
       return c.indexOf('thông báo') < 0 && c.indexOf('thong bao') < 0;
@@ -776,8 +837,8 @@
 
     var maxApps = cfgNum('homeAppsLimit', 12);
     var maxGal = cfgNum('galleryCount', 4);
-    var maxNews = cfgNum('homeNewsLimit', 6);
-    var maxNotice = cfgNum('homeNoticeLimit', 5);
+    var maxNews = cfgNum('homeNewsLimit', 50);
+    var maxNotice = cfgNum('homeNoticeLimit', 20);
 
     var gallery = [];
     for (var gi = 1; gi <= 12; gi++) {
@@ -917,10 +978,13 @@
       if (b) b.onclick = renderPublicHome;
     }
     var p = state.posts.find(function (x) { return x.postId === id; });
-    if (p) return view(p);
-    // Công khai: lấy bài PUBLISHED không cần đăng nhập
+    // Có đủ nội dung trong bộ nhớ → xem ngay; không thì gọi API (public không cần login)
+    if (p && p.contentHtml) return view(p);
     var action = state.token ? 'getPost' : 'publicGetPost';
-    api(action, { postId: id }).then(view).catch(function (e) { toast(e.message || 'Không tìm thấy bài viết'); });
+    api(action, { postId: id }).then(view).catch(function (e) {
+      if (p) return view(p); // fallback: tóm tắt nếu API lỗi
+      toast(e.message || 'Không tìm thấy bài viết');
+    });
   }
 
   /* ===== WORKSPACE ===== */
