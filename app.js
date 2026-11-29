@@ -837,8 +837,8 @@
 
     var maxApps = cfgNum('homeAppsLimit', 12);
     var maxGal = cfgNum('galleryCount', 4);
-    var maxNews = cfgNum('homeNewsLimit', 50);
-    var maxNotice = cfgNum('homeNoticeLimit', 20);
+    var maxNews = cfgNum('homeNewsLimit', 6);
+    var maxNotice = cfgNum('homeNoticeLimit', 5);
 
     var gallery = [];
     for (var gi = 1; gi <= 12; gi++) {
@@ -857,15 +857,9 @@
         }).join('')
       : '';
 
-    // Public: luôn đủ bài (không phụ thuộc đăng nhập / homeNewsLimit)
-    // maxNews/maxNotice chỉ dùng khi admin muốn giới hạn tường minh qua cấu hình >= 1
-    var limNews = maxNews > 0 ? maxNews : news.length;
-    var limNotice = maxNotice > 0 ? maxNotice : notices.length;
-    // Mặc định cfgNum trả 50/20 — nếu sheet còn lưu 6 thì vẫn cắt; ép tối thiểu theo số bài thực tế khi < số bài và < 20
-    if (limNews < news.length && limNews <= 12) limNews = news.length;
-    if (limNotice < notices.length && limNotice <= 12) limNotice = notices.length;
-    news = news.slice(0, limNews);
-    notices = notices.slice(0, limNotice);
+    // Giới hạn theo cấu hình admin (Cấu hình & ảnh → Số tin mới nhất / Số thông báo)
+    news = news.slice(0, Math.max(1, maxNews || 6));
+    notices = notices.slice(0, Math.max(1, maxNotice || 5));
 
     var galleryHtml = gallery.length
       ? '<section class="sec"><div class="sec-h"><h2>Hình ảnh nhà trường</h2></div>' +
@@ -2089,8 +2083,8 @@
       '<div class="form-section"><div class="form-section-title">Số lượng hiển thị</div><div class="form-grid-2">' +
       field('Số ứng dụng', 'homeAppsLimit', c.homeAppsLimit || '12', 'number') +
       field('Số ảnh gallery', 'galleryCount', String(gCount), 'number') +
-      field('Số tin mới nhất', 'homeNewsLimit', c.homeNewsLimit || '100', 'number') +
-      field('Số thông báo', 'homeNoticeLimit', c.homeNoticeLimit || '50', 'number') +
+      field('Số tin mới nhất', 'homeNewsLimit', c.homeNewsLimit || '6', 'number') +
+      field('Số thông báo', 'homeNoticeLimit', c.homeNoticeLimit || '5', 'number') +
       field('Số tin API', 'homePostLimit', c.homePostLimit || '100', 'number') +
       field('ID thư mục Drive', 'driveFolderId', c.driveFolderId) +
       '</div></div>' +
