@@ -426,31 +426,9 @@
     return list.length ? list : ['Thông báo', 'Hoạt động', 'Chuyên đề', 'Văn bản'];
   }
 
-  // Chuẩn hóa tên danh mục để tránh lỗi khác dấu, thừa khoảng trắng,
-  // khác kiểu viết hoa/thường giữa tên menu và danh mục bài viết.
-  function normalizeCategoryKey(value) {
-    return String(value == null ? '' : value)
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .replace(/đ/g, 'd').replace(/Đ/g, 'D')
-      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
-  }
-
-  function postsByCategory(name, menu) {
-    var wanted = normalizeCategoryKey(name);
-    var menuIds = [];
-    if (menu) {
-      [menu.menuId, menu.categoryId, menu.id].forEach(function (v) {
-        if (v != null && String(v).trim()) menuIds.push(String(v).trim().toLowerCase());
-      });
-    }
+  function postsByCategory(name) {
     return (state.posts || []).filter(function (p) {
-      var values = [p.category, p.categoryName, p.menuTitle, p.categoryTitle];
-      if (values.some(function (v) { return normalizeCategoryKey(v) === wanted; })) return true;
-      if (menuIds.length) {
-        var ids = [p.menuId, p.categoryId, p.menuID, p.categoryID];
-        if (ids.some(function (v) { return v != null && menuIds.indexOf(String(v).trim().toLowerCase()) >= 0; })) return true;
-      }
-      return false;
+      return String(p.category || '').trim().toLowerCase() === String(name || '').trim().toLowerCase();
     });
   }
 
@@ -1104,12 +1082,12 @@
       return;
     }
     // Nội dung theo danh mục = tên menu, có phân trang
-    renderMenuPosts(m.title, 1, m);
+    renderMenuPosts(m.title, 1);
   }
 
   /** Bài theo menu: giới hạn menuPostLimit (mặc định 8), phân trang 1,2,3… */
-  function renderMenuPosts(menuTitle, page, menu) {
-    var list = postsByCategory(menuTitle, menu);
+  function renderMenuPosts(menuTitle, page) {
+    var list = postsByCategory(menuTitle);
     var per = cfgNum('menuPostLimit', 8);
     if (!per || per < 1) per = 8;
     page = Math.max(1, Number(page) || 1);
@@ -1147,7 +1125,7 @@
     $$('#publicMain .page-btn').forEach(function (btn) {
       btn.onclick = function () {
         var p = Number(btn.getAttribute('data-page')) || 1;
-        renderMenuPosts(menuTitle, p, menu);
+        renderMenuPosts(menuTitle, p);
         try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
       };
     });
@@ -1160,15 +1138,24 @@
       var st = String(p.status || 'PUBLISHED').toUpperCase();
       return st === 'PUBLISHED' || st === '';
     });
+    // Tin mới nhất chỉ nhận bài thuộc 3 nhóm nội dung được phép:
+    // Tin tức, Thông báo, Hoạt động. Không lấy bài từ các menu/danh mục khác.
+    function normalizeHomeCategory(value) {
+      return String(value || '').toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+    var allowedHomeCategories = {
+      'tin tuc': true,
+      'thong bao': true,
+      'hoat dong': true
+    };
     var news = posts.filter(function (p) {
-      var c = String(p.category || '').toLowerCase();
-      return c.indexOf('thông báo') < 0 && c.indexOf('thong bao') < 0;
+      return !!allowedHomeCategories[normalizeHomeCategory(p.category)];
     });
     var notices = posts.filter(function (p) {
-      var c = String(p.category || '').toLowerCase();
-      return c.indexOf('thông báo') >= 0 || c.indexOf('thong bao') >= 0;
+      return normalizeHomeCategory(p.category) === 'thong bao';
     });
-    if (!news.length && posts.length) news = posts.slice(0);
 
     var maxApps = cfgNum('homeAppsLimit', 12);
     var maxGal = cfgNum('galleryCount', 4);
