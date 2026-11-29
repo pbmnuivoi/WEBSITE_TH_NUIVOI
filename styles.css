@@ -758,9 +758,6 @@ button.is-loading::after {
   cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.2);
 }
 .img-lightbox-x:hover{background:#334155}
-.img-lightbox-cap{
-  margin-top:10px;font-size:13px;color:#64748b;text-align:center;
-}
 .gallery-item{cursor:zoom-in}
 
 /* ===== HTML embed — phóng to trong khung modal ===== */
@@ -769,7 +766,8 @@ button.is-loading::after {
 .embed-fs-modal{
   position:fixed;inset:0;z-index:310;
   display:flex;align-items:center;justify-content:center;
-  padding:12px;
+  padding:16px;
+  box-sizing:border-box;
 }
 .embed-fs-modal.hidden{display:none!important}
 .embed-fs-modal-bg{
@@ -777,8 +775,9 @@ button.is-loading::after {
 }
 .embed-fs-modal-panel{
   position:relative;z-index:1;
-  width:min(1100px,100%);
-  height:min(92vh,900px);
+  width:min(1100px,96vw);
+  height:min(90vh,880px);
+  max-height:90vh;
   background:#fff;
   border-radius:16px;
   border:1px solid #e2e8f0;
@@ -793,7 +792,10 @@ button.is-loading::after {
   background:#f8fafc;border-bottom:1px solid #e2e8f0;
   font-size:13px;font-weight:700;color:#334155;flex-shrink:0;
 }
-.embed-fs-modal-bar .btn-sm{flex-shrink:0}
+.embed-fs-modal-bar .btn-sm{flex-shrink:0;cursor:pointer}
 .embed-fs-modal-frame{
-  flex:1;width:100%;border:0;min-height:0;background:#fff;
+  flex:1 1 auto;width:100%;border:0;min-height:0;height:100%;background:#fff;display:block;
 }
+/* Không dùng is-fullscreen trên wrap gốc (tránh vỡ layout trang) */
+.media-embed-wrap.is-fullscreen{position:relative!important;inset:auto!important;z-index:auto!important;height:auto!important;}
+
