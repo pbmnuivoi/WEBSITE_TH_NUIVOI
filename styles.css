@@ -800,3 +800,11 @@ button.is-loading::after {
 .media-embed-wrap.is-fullscreen{position:relative!important;inset:auto!important;z-index:auto!important;height:auto!important;}
 
 .embed-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+/* Phân trang bài theo menu */
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line,#e2e8f0)}
+.pager-info,.pager-info-solo{font-size:13px;color:var(--dim,#64748b);margin:12px 0 0}
+.pager-nums{display:flex;flex-wrap:wrap;gap:6px}
+.page-btn{min-width:36px;height:36px;padding:0 10px;border:1px solid #d5deea;border-radius:10px;background:#fff;font:inherit;font-weight:700;font-size:13px;cursor:pointer;color:#334155}
+.page-btn:hover{background:#eef3fb;border-color:#c5d4ef;color:var(--p,#1e4a8c)}
+.page-btn.active{background:var(--p,#1e4a8c);border-color:var(--p,#1e4a8c);color:#fff}
