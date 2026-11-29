@@ -637,7 +637,7 @@
     return '<div class="media-embed-wrap" data-name="' + esc(label) + '" data-html-b64="' + b64 + '">' +
       '<div class="media-embed-head">' +
       '<span>🌐 ' + esc(label) + '</span>' +
-      '<button type="button" class="btn-sm embed-fs-btn" data-embed-fs title="Phóng to / thu nhỏ">⛶ Toàn màn hình</button>' +
+      '<span class="embed-actions">' +'<button type="button" class="btn-sm embed-tab-btn" title="Mở tab mới">↗ Open Tab</button> ' +'<button type="button" class="btn-sm embed-fs-btn" data-embed-fs title="Phóng to trong khung">⛶ Toàn màn hình</button>' +'</span>' +
       '</div>' +
       '<iframe class="media-embed-frame" title="' + esc(label) + '" ' +
       'sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-pointer-lock allow-fullscreen"></iframe></div>';
@@ -703,8 +703,66 @@
   }
 
 
+  function getEmbedHtml(wrap) {
+    if (!wrap) return '';
+    var html = '';
+    var b64 = wrap.getAttribute('data-html-b64') || '';
+    if (b64) {
+      try { html = b64ToUtf8(b64); } catch (e) { html = ''; }
+    }
+    if (!html) {
+      var srcFrame = wrap.querySelector('iframe.media-embed-frame');
+      if (srcFrame && srcFrame.getAttribute('srcdoc')) html = srcFrame.getAttribute('srcdoc') || '';
+    }
+    return html;
+  }
+
+  function openEmbedTab(wrap) {
+    var html = getEmbedHtml(wrap);
+    if (!html) {
+      toast('Không đọc được nội dung HTML.');
+      return;
+    }
+    try {
+      var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var w = window.open(url, '_blank', 'noopener');
+      if (!w) {
+        toast('Trình duyệt chặn tab mới. Hãy cho phép popup.');
+        URL.revokeObjectURL(url);
+        return;
+      }
+      // Thu hồi URL sau khi tab kịp tải
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+    } catch (err) {
+      toast('Không mở được tab mới.');
+    }
+  }
+
   function bindEmbedFullscreen(root) {
     var scope = root || document;
+    // Bài cũ chưa có nút → chèn Open Tab / Toàn màn hình vào head
+    $$( '.media-embed-wrap', scope).forEach(function (wrap) {
+      var head = wrap.querySelector('.media-embed-head');
+      if (!head) return;
+      if (!head.querySelector('.embed-tab-btn') && !head.querySelector('.embed-fs-btn')) {
+        var span = document.createElement('span');
+        span.className = 'embed-actions';
+        span.innerHTML =
+          '<button type="button" class="btn-sm embed-tab-btn" title="Mở tab mới">↗ Open Tab</button> ' +
+          '<button type="button" class="btn-sm embed-fs-btn" title="Phóng to trong khung">⛶ Toàn màn hình</button>';
+        head.appendChild(span);
+      } else if (!head.querySelector('.embed-tab-btn') && head.querySelector('.embed-fs-btn')) {
+        var fs = head.querySelector('.embed-fs-btn');
+        var tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'btn-sm embed-tab-btn';
+        tab.title = 'Mở tab mới';
+        tab.textContent = '↗ Open Tab';
+        fs.parentNode.insertBefore(tab, fs);
+        if (tab.nextSibling) fs.parentNode.insertBefore(document.createTextNode(' '), fs);
+      }
+    });
     $$('.embed-fs-btn', scope).forEach(function (btn) {
       if (btn.dataset.bound === '1') return;
       btn.dataset.bound = '1';
@@ -714,6 +772,17 @@
         var wrap = btn.closest('.media-embed-wrap');
         if (!wrap) return;
         openEmbedModal(wrap);
+      };
+    });
+    $$('.embed-tab-btn', scope).forEach(function (btn) {
+      if (btn.dataset.bound === '1') return;
+      btn.dataset.bound = '1';
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var wrap = btn.closest('.media-embed-wrap');
+        if (!wrap) return;
+        openEmbedTab(wrap);
       };
     });
   }
@@ -729,7 +798,10 @@
       '<div class="embed-fs-modal-panel" role="dialog" aria-modal="true">' +
       '<div class="embed-fs-modal-bar">' +
       '<span id="embedFsTitle">Nội dung HTML</span>' +
+      '<span class="embed-actions">' +
+      '<button type="button" class="btn-sm" id="embedFsOpenTab">↗ Open Tab</button> ' +
       '<button type="button" class="btn-sm" id="embedFsClose">⤓ Thu nhỏ</button>' +
+      '</span>' +
       '</div>' +
       '<iframe class="embed-fs-modal-frame" id="embedFsFrame" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-pointer-lock allow-fullscreen"></iframe>' +
       '</div>';
@@ -739,6 +811,29 @@
     });
     var c = el('embedFsClose');
     if (c) c.onclick = function () { closeEmbedModal(); };
+    var ot = el('embedFsOpenTab');
+    if (ot) {
+      ot.onclick = function () {
+        var html = box.getAttribute('data-html') || '';
+        if (!html) {
+          toast('Không đọc được nội dung HTML.');
+          return;
+        }
+        try {
+          var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          var url = URL.createObjectURL(blob);
+          var w = window.open(url, '_blank', 'noopener');
+          if (!w) {
+            toast('Trình duyệt chặn tab mới. Hãy cho phép popup.');
+            URL.revokeObjectURL(url);
+            return;
+          }
+          setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+        } catch (err) {
+          toast('Không mở được tab mới.');
+        }
+      };
+    }
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         closeEmbedModal();
@@ -755,19 +850,11 @@
     if (titleEl) titleEl.textContent = title;
     var dst = el('embedFsFrame');
     if (!dst) return;
-    // Không dùng blob URL đã revoke của iframe gốc — tạo lại từ data-html-b64
     try { if (dst.src && dst.src.indexOf('blob:') === 0) URL.revokeObjectURL(dst.src); } catch (e0) {}
     dst.removeAttribute('src');
     dst.removeAttribute('srcdoc');
-    var html = '';
-    var b64 = wrap.getAttribute('data-html-b64') || '';
-    if (b64) {
-      try { html = b64ToUtf8(b64); } catch (e1) { html = ''; }
-    }
-    if (!html) {
-      var srcFrame = wrap.querySelector('iframe.media-embed-frame');
-      if (srcFrame && srcFrame.getAttribute('srcdoc')) html = srcFrame.getAttribute('srcdoc') || '';
-    }
+    var html = getEmbedHtml(wrap);
+    box.setAttribute('data-html', html || '');
     if (html) {
       try {
         var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
