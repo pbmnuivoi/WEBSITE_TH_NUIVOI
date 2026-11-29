@@ -160,21 +160,39 @@
     setTimeout(function () { n.classList.remove('show'); }, 2500);
   }
 
+  function normalizeLogoUrl(value) {
+    var url = String(value || '').trim();
+    if (!url) return '';
+    // Chuẩn hóa link chia sẻ Google Drive thành URL có thể hiển thị trực tiếp.
+    var m = url.match(/drive\.google\.com\/file\/d\/([\w-]+)/i) || url.match(/[?&]id=([\w-]+)/i);
+    if (m && /drive\.google\.com/i.test(url)) return 'https://drive.google.com/uc?export=view&id=' + m[1];
+    return url;
+  }
   function applyLogo() {
-    var url = (state.config && state.config.logoUrl) || '';
+    var configuredUrl = normalizeLogoUrl(state.config && state.config.logoUrl);
+    var url = configuredUrl || './assets/logo-truong.png';
     ['pub', 'side'].forEach(function (p) {
       var img = el(p + 'LogoImg');
       var svg = el(p + 'LogoSvg');
       if (!img) return;
+      img.onerror = function () {
+        // Nếu URL Drive không cho nhúng trực tiếp, dùng logo mặc định đi kèm website.
+        if (configuredUrl && img.dataset.logoFallback !== '1') {
+          img.dataset.logoFallback = '1';
+          img.src = './assets/logo-truong.png';
+          return;
+        }
+        img.classList.add('hidden');
+        if (svg) svg.classList.remove('hidden');
+      };
+      img.dataset.logoFallback = '0';
       if (url) {
-        img.src = url;
         img.classList.remove('hidden');
         if (svg) svg.classList.add('hidden');
-        img.onerror = function () {
-          img.classList.add('hidden');
-          if (svg) svg.classList.remove('hidden');
-        };
+        // Gán lại src sau khi xóa giá trị cũ để trình duyệt tải logo mới ngay.
+        if (img.src !== url) img.src = url;
       } else {
+        img.removeAttribute('src');
         img.classList.add('hidden');
         if (svg) svg.classList.remove('hidden');
       }
@@ -1003,7 +1021,10 @@
     var name = cfg.schoolName || 'Cổng thông tin trường học';
     document.title = name;
     setText('#pubSchool', name);
+    setText('#pubSubtitle', cfg.headerSubtitle || 'Thông tin công khai');
     setText('#fName', name);
+    setText('#fSystemTitle', cfg.footerSystemTitle || 'Hệ thống');
+    setText('#fSystemText', cfg.footerSystemText || 'Cổng thông tin · Nội bộ nhà trường');
     setText('#fAddr', cfg.address || 'Địa chỉ đơn vị');
     setText('#fContact', [cfg.phone && ('ĐT: ' + cfg.phone), cfg.email].filter(Boolean).join(' · ') || '—');
     applyLogo();
@@ -2456,6 +2477,9 @@
       '<div class="form-section"><div class="form-section-title">Thông tin & logo</div><div class="form-grid-2">' +
       field('Tên trường', 'schoolName', c.schoolName) +
       field('Logo (URL)', 'logoUrl', c.logoUrl, 'url') +
+      field('Dòng mô tả dưới tên trường', 'headerSubtitle', c.headerSubtitle || 'Thông tin công khai') +
+      field('Tiêu đề cột Hệ thống ở chân trang', 'footerSystemTitle', c.footerSystemTitle || 'Hệ thống') +
+      field('Mô tả cột Hệ thống ở chân trang', 'footerSystemText', c.footerSystemText || 'Cổng thông tin · Nội bộ nhà trường') +
       field('Địa chỉ', 'address', c.address) +
       field('Điện thoại', 'phone', c.phone) +
       field('Email', 'email', c.email) +
@@ -2492,7 +2516,7 @@
       '<div class="form-section"><div class="form-section-title">Banner & gallery URL</div><div class="form-grid-2">' +
       field('Banner hero (URL)', 'bannerUrl', c.bannerUrl, 'url') + galFields +
       '</div><div class="btn-group" style="margin-top:10px">' +
-      '<label class="btn btn-outline file-btn">Tải logo<input type="file" id="logoFile" accept="image/*" hidden></label>' +
+      '<label class="btn btn-outline file-btn">Tải logo<input type="file" id="logoFile" accept="image/*,.ico" hidden></label>' +
       '<span class="dim" id="logoUpMsg"></span></div></div>' +
       '<div class="form-footer"><button class="btn btn-primary" type="submit">Lưu cấu hình</button></div></form>' +
       '<div class="danger-zone"><div class="form-section-title">Vùng nguy hiểm (cần admin đã đăng nhập)</div>' +
@@ -2507,7 +2531,7 @@
       e.preventDefault();
       var fd = new FormData(e.target);
       var config = {};
-      ['schoolName','logoUrl','address','phone','email','welcomeTitle','welcomeText','introHtml',
+      ['schoolName','logoUrl','headerSubtitle','footerSystemTitle','footerSystemText','address','phone','email','welcomeTitle','welcomeText','introHtml',
         'homeAppsLimit','galleryCount','homeNewsLimit','homeNoticeLimit','menuPostLimit','homePostLimit','driveFolderId','bannerUrl',
         'homeOrderIntro','homeOrderApps','homeOrderGallery','homeOrderNews','homeOrderNotice','homeOrderContact'
       ].forEach(function (k) { if (fd.has(k)) config[k] = fd.get(k); });
@@ -2528,7 +2552,7 @@
         var input = document.querySelector('#cfgForm input[name="logoUrl"]');
         if (input) input.value = res.url;
         state.config.logoUrl = res.url; applyLogo();
-        setText('#logoUpMsg', 'OK — bấm Lưu cấu hình');
+        setText('#logoUpMsg', 'Đã tải logo và cập nhật xem trước. Bấm Lưu cấu hình để áp dụng lâu dài.');
       }).catch(function (err) { setText('#logoUpMsg', err.message); });
     };
     // Mỗi thao tác nguy hiểm mở thẳng form đăng nhập xác nhận; không dùng alert/confirm trung gian.
