@@ -705,7 +705,7 @@
 
   function bindEmbedFullscreen(root) {
     var scope = root || document;
-    $$( '.embed-fs-btn', scope).forEach(function (btn) {
+    $$('.embed-fs-btn', scope).forEach(function (btn) {
       if (btn.dataset.bound === '1') return;
       btn.dataset.bound = '1';
       btn.onclick = function (e) {
@@ -713,26 +713,82 @@
         e.stopPropagation();
         var wrap = btn.closest('.media-embed-wrap');
         if (!wrap) return;
-        var on = wrap.classList.toggle('is-fullscreen');
-        btn.textContent = on ? '⤓ Thu nhỏ' : '⛶ Toàn màn hình';
-        btn.title = on ? 'Thu nhỏ về kích thước cũ' : 'Phóng to toàn màn hình';
-        try { document.body.style.overflow = on ? 'hidden' : ''; } catch (err) {}
-        if (on) {
-          var closeEsc = function (ev) {
-            if (ev.key === 'Escape' && wrap.classList.contains('is-fullscreen')) {
-              wrap.classList.remove('is-fullscreen');
-              btn.textContent = '⛶ Toàn màn hình';
-              document.body.style.overflow = '';
-              document.removeEventListener('keydown', closeEsc);
-            }
-          };
-          document.addEventListener('keydown', closeEsc);
-        }
+        openEmbedModal(wrap);
       };
     });
   }
 
-  /** Lightbox xem ảnh gallery / ảnh bài viết */
+  function ensureEmbedModal() {
+    var box = el('embedFsModal');
+    if (box) return box;
+    box = document.createElement('div');
+    box.id = 'embedFsModal';
+    box.className = 'embed-fs-modal hidden';
+    box.innerHTML =
+      '<div class="embed-fs-modal-bg" data-close="1"></div>' +
+      '<div class="embed-fs-modal-panel" role="dialog" aria-modal="true">' +
+      '<div class="embed-fs-modal-bar">' +
+      '<span id="embedFsTitle">Nội dung HTML</span>' +
+      '<button type="button" class="btn-sm" id="embedFsClose">⤓ Thu nhỏ</button>' +
+      '</div>' +
+      '<iframe class="embed-fs-modal-frame" id="embedFsFrame" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-pointer-lock allow-fullscreen"></iframe>' +
+      '</div>';
+    document.body.appendChild(box);
+    box.addEventListener('click', function (e) {
+      if (e.target && e.target.getAttribute('data-close')) closeEmbedModal();
+    });
+    var c = el('embedFsClose');
+    if (c) c.onclick = function () { closeEmbedModal(); };
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        closeEmbedModal();
+        closeLightbox();
+      }
+    });
+    return box;
+  }
+
+  function openEmbedModal(wrap) {
+    var box = ensureEmbedModal();
+    var title = wrap.getAttribute('data-name') || 'Nội dung HTML';
+    var titleEl = el('embedFsTitle');
+    if (titleEl) titleEl.textContent = title;
+    var srcFrame = wrap.querySelector('iframe.media-embed-frame');
+    var dst = el('embedFsFrame');
+    if (!dst) return;
+    // Ưu tiên copy src (blob) — giữ nguyên nội dung đang chạy
+    if (srcFrame && srcFrame.src) {
+      dst.src = srcFrame.src;
+    } else if (srcFrame && srcFrame.getAttribute('srcdoc')) {
+      dst.srcdoc = srcFrame.getAttribute('srcdoc');
+    } else {
+      var b64 = wrap.getAttribute('data-html-b64') || '';
+      if (b64 && typeof b64ToUtf8 === 'function') {
+        try {
+          var html = b64ToUtf8(b64);
+          var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          dst.src = URL.createObjectURL(blob);
+        } catch (err) {}
+      }
+    }
+    box.classList.remove('hidden');
+    try { document.body.style.overflow = 'hidden'; } catch (e) {}
+  }
+
+  function closeEmbedModal() {
+    var box = el('embedFsModal');
+    if (!box || box.classList.contains('hidden')) return;
+    box.classList.add('hidden');
+    var dst = el('embedFsFrame');
+    if (dst) {
+      try { if (dst.src && dst.src.indexOf('blob:') === 0) URL.revokeObjectURL(dst.src); } catch (e) {}
+      dst.removeAttribute('src');
+      dst.removeAttribute('srcdoc');
+    }
+    try { document.body.style.overflow = ''; } catch (e) {}
+  }
+
+  /** Lightbox xem ảnh — khung nổi giữa trang */
   function ensureLightbox() {
     var box = el('imgLightbox');
     if (box) return box;
@@ -741,16 +797,14 @@
     box.className = 'img-lightbox hidden';
     box.innerHTML =
       '<div class="img-lightbox-bg" data-close="1"></div>' +
-      '<div class="img-lightbox-panel">' +
+      '<div class="img-lightbox-panel" role="dialog" aria-modal="true">' +
       '<button type="button" class="img-lightbox-x" data-close="1" aria-label="Đóng">×</button>' +
       '<img class="img-lightbox-img" alt="Xem ảnh">' +
+      '<div class="img-lightbox-cap">Bấm ra ngoài hoặc × để đóng</div>' +
       '</div>';
     document.body.appendChild(box);
     box.addEventListener('click', function (e) {
       if (e.target && e.target.getAttribute('data-close')) closeLightbox();
-    });
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeLightbox();
     });
     return box;
   }
@@ -758,13 +812,16 @@
     if (!src) return;
     var box = ensureLightbox();
     var img = box.querySelector('.img-lightbox-img');
-    if (img) img.src = src;
+    if (img) {
+      img.alt = 'Ảnh phóng to';
+      img.src = src;
+    }
     box.classList.remove('hidden');
     try { document.body.style.overflow = 'hidden'; } catch (e) {}
   }
   function closeLightbox() {
     var box = el('imgLightbox');
-    if (!box) return;
+    if (!box || box.classList.contains('hidden')) return;
     box.classList.add('hidden');
     var img = box.querySelector('.img-lightbox-img');
     if (img) img.removeAttribute('src');
@@ -772,11 +829,24 @@
   }
   function bindGalleryLightbox(root) {
     var scope = root || document;
-    $$( '.gallery-item img, .article-gallery img, .article-hero img, .media-img img', scope).forEach(function (img) {
+    $$('.gallery-item img, .article-gallery img, .article-hero img, .media-img img', scope).forEach(function (img) {
       if (img.dataset.lb === '1') return;
       img.dataset.lb = '1';
       img.style.cursor = 'zoom-in';
       img.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var src = img.currentSrc || img.getAttribute('src') || img.src;
+        openLightbox(src);
+      });
+    });
+    // Cả ô gallery
+    $$('.gallery-item', scope).forEach(function (item) {
+      if (item.dataset.lb === '1') return;
+      item.dataset.lb = '1';
+      item.addEventListener('click', function (e) {
+        var img = item.querySelector('img');
+        if (!img) return;
         e.preventDefault();
         e.stopPropagation();
         openLightbox(img.currentSrc || img.src);
