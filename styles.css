@@ -799,3 +799,4 @@ button.is-loading::after {
 /* Không dùng is-fullscreen trên wrap gốc (tránh vỡ layout trang) */
 .media-embed-wrap.is-fullscreen{position:relative!important;inset:auto!important;z-index:auto!important;height:auto!important;}
 
+.embed-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
