@@ -1085,9 +1085,21 @@
     renderMenuPosts(m.title, 1);
   }
 
-  /** Bài theo menu: giới hạn menuPostLimit (mặc định 8), phân trang 1,2,3… */
-  function renderMenuPosts(menuTitle, page) {
-    var list = postsByCategory(menuTitle);
+  /** Bài theo menu: giới hạn menuPostLimit (mặc định 8), tìm kiếm và phân trang. */
+  function renderMenuPosts(menuTitle, page, keyword) {
+    keyword = String(keyword || '').trim();
+    var allList = postsByCategory(menuTitle);
+    var normalizedKeyword = keyword.toLocaleLowerCase('vi');
+    function searchableText(post) {
+      var raw = [post.title || '', post.summary || '', post.contentHtml || '', post.content || ''].join(' ');
+      var box = document.createElement('div');
+      box.innerHTML = raw;
+      return String(box.textContent || box.innerText || raw)
+        .replace(/\s+/g, ' ').toLocaleLowerCase('vi');
+    }
+    var list = normalizedKeyword
+      ? allList.filter(function (post) { return searchableText(post).indexOf(normalizedKeyword) >= 0; })
+      : allList;
     var per = cfgNum('menuPostLimit', 8);
     if (!per || per < 1) per = 8;
     page = Math.max(1, Number(page) || 1);
@@ -1099,7 +1111,9 @@
 
     var body;
     if (!total) {
-      body = '<div class="empty">Chưa có bài trong mục “' + esc(menuTitle) + '”. Admin hãy đăng bài và chọn đúng danh mục.</div>';
+      body = '<div class="empty">' + (keyword
+        ? 'Không tìm thấy bài viết phù hợp với từ khóa “' + esc(keyword) + '” trong mục này.'
+        : 'Chưa có bài trong mục “' + esc(menuTitle) + '”. Admin hãy đăng bài và chọn đúng danh mục.') + '</div>';
     } else {
       body = '<div class="post-grid">' + slice.map(postCard).join('') + '</div>';
       if (pages > 1) {
@@ -1109,23 +1123,43 @@
         }
         body +=
           '<div class="pager" role="navigation" aria-label="Phân trang">' +
-          '<span class="pager-info">Trang ' + page + '/' + pages + ' · ' + total + ' bài</span>' +
+          '<span class="pager-info">Trang ' + page + '/' + pages + ' · ' + total + ' bài' + (keyword ? ' phù hợp' : '') + '</span>' +
           '<div class="pager-nums">' + nums + '</div></div>';
       } else {
-        body += '<p class="dim pager-info-solo">' + total + ' bài</p>';
+        body += '<p class="dim pager-info-solo">' + total + ' bài' + (keyword ? ' phù hợp' : '') + '</p>';
       }
     }
 
     setHtml('#publicMain',
       '<div class="page-head"><button type="button" class="btn btn-outline btn-sm" id="backHome">← Trang chủ</button>' +
-      '<h1>' + esc(menuTitle) + '</h1></div>' + body);
+      '<h1>' + esc(menuTitle) + '</h1></div>' +
+      '<div class="menu-post-search">' +
+      '<span class="menu-post-search-icon" aria-hidden="true">⌕</span>' +
+      '<input type="search" id="menuPostSearch" value="' + esc(keyword) + '" placeholder="Tìm kiếm bài viết trong mục ' + esc(menuTitle) + '..." aria-label="Tìm kiếm bài viết trong mục ' + esc(menuTitle) + '" autocomplete="off">' +
+      (keyword ? '<button type="button" id="clearMenuPostSearch" aria-label="Xóa từ khóa" title="Xóa tìm kiếm">×</button>' : '') +
+      '</div>' + body);
     var bh = el('backHome');
     if (bh) bh.onclick = renderPublicHome;
+    var searchInput = el('menuPostSearch');
+    if (searchInput) {
+      searchInput.oninput = function () {
+        var value = searchInput.value;
+        var cursor = searchInput.selectionStart;
+        renderMenuPosts(menuTitle, 1, value);
+        var nextInput = el('menuPostSearch');
+        if (nextInput) {
+          nextInput.focus();
+          try { nextInput.setSelectionRange(cursor, cursor); } catch (e) {}
+        }
+      };
+    }
+    var clearSearch = el('clearMenuPostSearch');
+    if (clearSearch) clearSearch.onclick = function () { renderMenuPosts(menuTitle, 1, ''); };
     bindPostClicks('#publicMain');
     $$('#publicMain .page-btn').forEach(function (btn) {
       btn.onclick = function () {
         var p = Number(btn.getAttribute('data-page')) || 1;
-        renderMenuPosts(menuTitle, p);
+        renderMenuPosts(menuTitle, p, keyword);
         try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
       };
     });
