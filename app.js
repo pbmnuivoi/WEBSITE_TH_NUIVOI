@@ -175,7 +175,7 @@
 
   function logoUrlCandidates(value) {
     var raw = String(value || '').trim();
-    if (!raw) return ['./assets/logo-truong.png'];
+    if (!raw) return [];
     var idMatch = raw.match(/drive\.google\.com\/file\/d\/([\w-]+)/i) ||
                   raw.match(/[?&]id=([\w-]+)/i);
     if (idMatch && /drive\.google\.com/i.test(raw)) {
@@ -196,6 +196,12 @@
       var img = el(p + 'LogoImg');
       var svg = el(p + 'LogoSvg');
       if (!img) return;
+      if (!candidates.length) {
+        img.removeAttribute('src');
+        img.classList.add('hidden');
+        if (svg) svg.classList.remove('hidden');
+        return;
+      }
       var index = 0;
       function tryNext() {
         index++;
@@ -203,14 +209,7 @@
           img.src = candidates[index];
           return;
         }
-        if (configuredUrl) {
-          img.onerror = function () {
-            img.classList.add('hidden');
-            if (svg) svg.classList.remove('hidden');
-          };
-          img.src = './assets/logo-truong.png';
-          return;
-        }
+        img.removeAttribute('src');
         img.classList.add('hidden');
         if (svg) svg.classList.remove('hidden');
       }
