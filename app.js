@@ -163,39 +163,61 @@
   function normalizeLogoUrl(value) {
     var url = String(value || '').trim();
     if (!url) return '';
-    // Chuẩn hóa link chia sẻ Google Drive thành URL có thể hiển thị trực tiếp.
-    var m = url.match(/drive\.google\.com\/file\/d\/([\w-]+)/i) || url.match(/[?&]id=([\w-]+)/i);
-    if (m && /drive\.google\.com/i.test(url)) return 'https://drive.google.com/uc?export=view&id=' + m[1];
+    // Nhận diện các dạng link chia sẻ Google Drive.
+    var m = url.match(/drive\.google\.com\/file\/d\/([\w-]+)/i) ||
+            url.match(/drive\.google\.com\/(?:open|uc|thumbnail)[^#]*[?&]id=([\w-]+)/i) ||
+            url.match(/[?&]id=([\w-]+)/i);
+    if (m && /drive\.google\.com/i.test(url)) {
+      return 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w512';
+    }
     return url;
   }
+
+  function logoUrlCandidates(value) {
+    var raw = String(value || '').trim();
+    if (!raw) return ['./assets/logo-truong.png'];
+    var idMatch = raw.match(/drive\.google\.com\/file\/d\/([\w-]+)/i) ||
+                  raw.match(/[?&]id=([\w-]+)/i);
+    if (idMatch && /drive\.google\.com/i.test(raw)) {
+      var id = idMatch[1];
+      return [
+        'https://drive.google.com/thumbnail?id=' + id + '&sz=w512',
+        'https://drive.google.com/uc?export=view&id=' + id,
+        'https://lh3.googleusercontent.com/d/' + id
+      ];
+    }
+    return [raw];
+  }
+
   function applyLogo() {
-    var configuredUrl = normalizeLogoUrl(state.config && state.config.logoUrl);
-    var url = configuredUrl || './assets/logo-truong.png';
+    var configuredUrl = String(state.config && state.config.logoUrl || '').trim();
+    var candidates = logoUrlCandidates(configuredUrl);
     ['pub', 'side'].forEach(function (p) {
       var img = el(p + 'LogoImg');
       var svg = el(p + 'LogoSvg');
       if (!img) return;
-      img.onerror = function () {
-        // Nếu URL Drive không cho nhúng trực tiếp, dùng logo mặc định đi kèm website.
-        if (configuredUrl && img.dataset.logoFallback !== '1') {
-          img.dataset.logoFallback = '1';
+      var index = 0;
+      function tryNext() {
+        index++;
+        if (index < candidates.length) {
+          img.src = candidates[index];
+          return;
+        }
+        if (configuredUrl) {
+          img.onerror = function () {
+            img.classList.add('hidden');
+            if (svg) svg.classList.remove('hidden');
+          };
           img.src = './assets/logo-truong.png';
           return;
         }
         img.classList.add('hidden');
         if (svg) svg.classList.remove('hidden');
-      };
-      img.dataset.logoFallback = '0';
-      if (url) {
-        img.classList.remove('hidden');
-        if (svg) svg.classList.add('hidden');
-        // Gán lại src sau khi xóa giá trị cũ để trình duyệt tải logo mới ngay.
-        if (img.src !== url) img.src = url;
-      } else {
-        img.removeAttribute('src');
-        img.classList.add('hidden');
-        if (svg) svg.classList.remove('hidden');
       }
+      img.onerror = tryNext;
+      img.classList.remove('hidden');
+      if (svg) svg.classList.add('hidden');
+      img.src = candidates[0];
     });
   }
 
@@ -2547,13 +2569,36 @@
     var lf = el('logoFile');
     if (lf) lf.onchange = function () {
       var f = lf.files && lf.files[0]; if (!f) return;
-      setText('#logoUpMsg', 'Đang tải…');
+      if (!/^image\//i.test(f.type || '') && !/\.ico$/i.test(f.name || '')) {
+        setText('#logoUpMsg', 'Vui lòng chọn tệp hình ảnh PNG, JPG, WEBP hoặc ICO.');
+        return;
+      }
+      // Hiển thị ảnh xem trước ngay tại trình duyệt, không phụ thuộc tốc độ/API Drive.
+      var previewReader = new FileReader();
+      previewReader.onload = function () {
+        ['pub', 'side'].forEach(function (p) {
+          var img = el(p + 'LogoImg'), svg = el(p + 'LogoSvg');
+          if (!img) return;
+          img.onerror = null;
+          img.classList.remove('hidden');
+          if (svg) svg.classList.add('hidden');
+          img.src = String(previewReader.result || '');
+        });
+      };
+      previewReader.readAsDataURL(f);
+      setText('#logoUpMsg', 'Đang tải ảnh lên Drive…');
       uploadFileInput(f).then(function (res) {
+        var uploadedUrl = res && (res.url || res.webViewLink || res.downloadUrl ||
+          (res.fileId ? 'https://drive.google.com/file/d/' + res.fileId + '/view' : ''));
+        if (!uploadedUrl) throw new Error('Drive đã nhận tệp nhưng API không trả về URL/fileId. Cần kiểm tra hàm uploadImage ở máy chủ.');
         var input = document.querySelector('#cfgForm input[name="logoUrl"]');
-        if (input) input.value = res.url;
-        state.config.logoUrl = res.url; applyLogo();
-        setText('#logoUpMsg', 'Đã tải logo và cập nhật xem trước. Bấm Lưu cấu hình để áp dụng lâu dài.');
-      }).catch(function (err) { setText('#logoUpMsg', err.message); });
+        if (input) input.value = uploadedUrl;
+        state.config.logoUrl = uploadedUrl;
+        applyLogo();
+        setText('#logoUpMsg', 'Đã tải logo lên Drive và cập nhật xem trước. Bấm Lưu cấu hình để áp dụng lâu dài.');
+      }).catch(function (err) {
+        setText('#logoUpMsg', 'Không tải được logo lên Drive: ' + (err.message || 'Lỗi không xác định') + '. Ảnh xem trước tạm thời vẫn hiển thị.');
+      });
     };
     // Mỗi thao tác nguy hiểm mở thẳng form đăng nhập xác nhận; không dùng alert/confirm trung gian.
     el('btnDelPosts').onclick = function () {
