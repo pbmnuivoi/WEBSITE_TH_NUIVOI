@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#1e4a8c">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect width=%27100%27 height=%27100%27 rx=%2720%27 fill=%27%231e4a8c%27/%3E%3Cpath d=%27M50 15 10 40 50 65 90 40Z M10 57 50 82 90 57%27 fill=%27none%27 stroke=%27white%27 stroke-width=%278%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
   <title>Cổng thông tin trường học</title>
-  <link rel="stylesheet" href="styles.css?v=20261129m">
+  <link rel="stylesheet" href="styles.css?v=20261201c">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -43,11 +44,52 @@
 
     <footer class="foot">
       <div class="wrap foot-grid">
-        <div><strong id="fName">Cổng thông tin trường học</strong><p id="fAddr" class="dim">Địa chỉ đơn vị</p></div>
-        <div><strong>Liên hệ</strong><p id="fContact" class="dim">—</p></div>
-        <div><strong id="fSystemTitle">Hệ thống</strong><p class="dim" id="fSystemText">Cổng thông tin · Nội bộ nhà trường</p></div>
+        <div class="foot-col">
+          <strong id="fName">Cổng thông tin trường học</strong>
+          <p id="fAddr" class="dim">Địa chỉ đơn vị</p>
+        </div>
+        <div class="foot-col">
+          <strong>Liên hệ</strong>
+          <p id="fContact" class="dim">—</p>
+        </div>
+        <div class="foot-col">
+          <strong id="fSystemTitle">Hệ thống</strong>
+          <p class="dim" id="fSystemText">Cổng thông tin · Nội bộ nhà trường</p>
+          <div class="foot-icons" id="fIcons" aria-label="Liên hệ nhanh">
+            <a class="foot-ico foot-ico-zalo hidden" id="icoZalo" href="javascript:void(0)" title="Zalo" aria-label="Zalo" role="button">
+              <svg viewBox="0 0 48 48" width="28" height="28" aria-hidden="true">
+                <!-- White chat bubble (Zalo shape) -->
+                <path fill="#fff" d="M24 7C14.06 7 6 14.16 6 23c0 5.1 2.55 9.65 6.55 12.55V41l6.9-3.8c1.45.4 2.98.6 4.55.6 9.94 0 18-7.16 18-16S33.94 7 24 7z"/>
+                <!-- Stylized Zalo "Z" mark -->
+                <path fill="#0068ff" d="M15.5 17.2h17v2.4L22.2 29.6h10.4v2.5H15.4v-2.4l10.3-10h-10.2v-2.5z"/>
+              </svg>
+            </a>
+            <a class="foot-ico foot-ico-mess hidden" id="icoMeta" href="javascript:void(0)" title="Messenger" aria-label="Messenger" role="button">
+              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+                <path fill="#fff" d="M12 2C6.36 2 2 6.13 2 11.7c0 2.91 1.19 5.44 3.14 7.17V22l3.05-1.67c1.18.33 2.44.5 3.81.5 5.64 0 10-4.13 10-9.13S17.64 2 12 2zm.99 12.18-2.55-2.72-4.96 2.72 5.45-5.78 2.61 2.72 4.88-2.72-5.43 5.78z"/>
+              </svg>
+            </a>
+          </div>
+        </div>
+        <div class="foot-col foot-map-col" id="fMapWrap">
+          <strong>Google Map</strong>
+          <div class="foot-map">
+            <iframe id="fMap" title="Google Map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+          </div>
+        </div>
       </div>
     </footer>
+    <div class="visit-bar" id="visitBar">
+      <div class="wrap visit-inner">
+        <div class="visit-tools">
+          <span>Lượt truy cập <strong id="visitCount">—</strong></span>
+          <button type="button" class="theme-toggle" id="themeToggle" role="switch" aria-checked="false" aria-label="Bật chế độ nền tối" title="Bật/tắt chế độ nền tối">
+            <span class="theme-toggle-track"><span class="theme-toggle-thumb"></span></span>
+            <span class="theme-toggle-label">Nền tối</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- ========== WORKSPACE (sau đăng nhập) ========== -->
@@ -104,7 +146,7 @@
 
   <div class="toast" id="toast" role="status"></div>
   <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="config.js?v=20261129i"></script>
-  <script src="app.js?v=20261129i"></script>
+  <script src="config.js?v=20261201b"></script>
+  <script src="app.js?v=20261201b"></script>
 </body>
 </html>
