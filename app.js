@@ -11,6 +11,33 @@
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function el(id) { return document.getElementById(id); }
+
+  // Công tắc giao diện sáng/tối. Dùng event delegation để nút vẫn hoạt động
+  // ổn định kể cả khi phần chân trang được dựng lại bởi các chức năng khác.
+  function initThemeToggle() {
+    var enabled = false;
+    try { enabled = localStorage.getItem('pbm_dark_mode') === '1'; } catch (e) {}
+    function syncTheme(on) {
+      document.body.classList.toggle('dark-mode', !!on);
+      var btn = el('themeToggle');
+      if (btn) {
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        btn.setAttribute('aria-label', on ? 'Tắt chế độ nền tối' : 'Bật chế độ nền tối');
+        btn.setAttribute('title', on ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối');
+        var label = btn.querySelector('.theme-toggle-label');
+        if (label) label.textContent = on ? 'Nền sáng' : 'Nền tối';
+      }
+      try { localStorage.setItem('pbm_dark_mode', on ? '1' : '0'); } catch (e) {}
+    }
+    syncTheme(enabled);
+    document.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest ? event.target.closest('#themeToggle') : null;
+      if (!btn) return;
+      event.preventDefault();
+      syncTheme(!document.body.classList.contains('dark-mode'));
+    });
+  }
+  initThemeToggle();
   function setHtml(sel, html) {
     var n = $(sel);
     if (!n) return;
@@ -133,6 +160,12 @@
     'shield-check','lock-keyhole','info','circle-help','map-pin','phone','mail','heart-handshake',
     'trophy','medal','lightbulb','sparkles','database','cloud','download','upload','printer','search'
   ];
+  function isMaintenance(cfg) {
+    cfg = cfg || state.config || {};
+    var v = cfg.maintenanceMode;
+    return v === true || String(v).toLowerCase() === 'true' || String(v) === '1';
+  }
+
   function cfgOn(key, defYes) {
     var v = state.config && state.config[key];
     if (v === undefined || v === null || v === '') return defYes !== false;
@@ -611,6 +644,18 @@
   function buildPdfEmbed(url, title) {
     url = String(url || '').trim();
     if (!url) return '';
+
+    // Google Forms: không nhúng iframe để tránh khung trắng/cookie bị Safari chặn.
+    // Chỉ hiển thị một nút Open Tab mở biểu mẫu trong tab mới.
+    if (/^(https?:\/\/)?docs\.google\.com\/forms\//i.test(url)) {
+      var formOpen = url;
+      if (!/^https?:\/\//i.test(formOpen)) formOpen = 'https://' + formOpen;
+      formOpen = formOpen.replace(/[?&]embedded=true(?:&|$)/i, '').replace(/[?&]$/, '');
+      formOpen = formOpen.replace(/\/(?:edit|viewform)(?:\?.*)?$/i, '/viewform');
+      if (!/\/viewform(?:[?#]|$)/i.test(formOpen)) formOpen = formOpen.replace(/\/$/, '') + '/viewform';
+      return '<a class="form-open-link" href="' + esc(formOpen) + '" target="_blank" rel="noopener noreferrer">Open Tab ↗</a>';
+    }
+
     // PDF trên Google Drive phải dùng /preview; tuyệt đối không dùng URL lh3
     // dành cho ảnh (lh3.googleusercontent.com/...=w1600).
     var id = '';
@@ -1018,23 +1063,252 @@
   }
 
   /* ===== PUBLIC ===== */
+
+  function renderMaintenanceScreen(cfg) {
+    cfg = cfg || state.config || {};
+    var msg = String(cfg.maintenanceMessage || '').trim();
+    var school = cfg.schoolName || 'Cổng thông tin trường học';
+    hide('#workApp');
+    show('#publicApp');
+    // Ẩn nội dung public thông thường
+    var main = document.getElementById('publicMain');
+    var foot = document.querySelector('#publicApp .foot');
+    var visit = document.getElementById('visitBar');
+    var ph = document.querySelector('#publicApp .ph');
+    if (ph) ph.classList.add('hidden');
+    if (foot) foot.classList.add('hidden');
+    if (visit) visit.classList.add('hidden');
+    if (main) {
+      main.className = '';
+      main.innerHTML =
+        '<div class="maint-screen">' +
+        '<div class="maint-card">' +
+        '<div class="maint-ico" aria-hidden="true">🛠️</div>' +
+        '<h1>Hệ thống đang bảo trì</h1>' +
+        '<p class="maint-lead">Vui lòng quay lại sau. Xin cảm ơn sự thông cảm của quý thầy cô và phụ huynh.</p>' +
+        (msg ? ('<p class="maint-msg">' + esc(msg).replace(/\r?\n/g, '<br>') + '</p>') : '') +
+        '<p class="maint-note">' + esc(school) + '</p>' +
+        '</div></div>';
+    }
+    document.title = 'Bảo trì — ' + school;
+  }
+
+  function clearMaintenanceChrome() {
+    var ph = document.querySelector('#publicApp .ph');
+    var foot = document.querySelector('#publicApp .foot');
+    var visit = document.getElementById('visitBar');
+    var main = document.getElementById('publicMain');
+    if (ph) ph.classList.remove('hidden');
+    if (foot) foot.classList.remove('hidden');
+    if (visit) visit.classList.remove('hidden');
+    if (main) main.className = 'wrap main';
+  }
+
   function showPublic() {
     state.mode = 'public';
     show('#publicApp'); hide('#workApp');
-    paintPublicShell();
-    renderPublicHome();
-    // Lấy lại danh sách bài công khai đầy đủ (không phụ thuộc bootstrap admin)
+    // Lấy dữ liệu public; nếu đang bảo trì thì không render nội dung thường
     api('publicBootstrap', {}).then(function (d) {
       if (state.mode !== 'public') return;
-      // Giữ user/token nếu đang đăng nhập, chỉ cập nhật dữ liệu public
       state.config = d.config || state.config;
+      if (isMaintenance(state.config)) {
+        state.menus = [];
+        state.apps = [];
+        state.categories = [];
+        state.posts = [];
+        renderMaintenanceScreen(state.config);
+        return;
+      }
+      clearMaintenanceChrome();
       state.menus = d.menus || state.menus;
       state.apps = d.apps || state.apps;
       state.categories = d.categories || state.categories;
       state.posts = d.posts || [];
       paintPublicShell();
       renderPublicHome();
-    }).catch(function () { /* giữ dữ liệu cũ nếu lỗi mạng */ });
+    }).catch(function () {
+      if (isMaintenance(state.config)) {
+        renderMaintenanceScreen(state.config);
+        return;
+      }
+      clearMaintenanceChrome();
+      paintPublicShell();
+      renderPublicHome();
+    });
+  }
+
+  function digitsOnly(s) {
+    return String(s || '').replace(/\D/g, '');
+  }
+
+  function normalizePhoneDigits(s) {
+    var d = digitsOnly(s);
+    if (!d) return '';
+    // 0xxxxxxxxx -> 84xxxxxxxxx (VN) cho Zalo
+    if (d.length === 10 && d.charAt(0) === '0') d = '84' + d.slice(1);
+    return d;
+  }
+
+  function paintFooterExtras(cfg) {
+    cfg = cfg || {};
+    var phone = String(cfg.phone || cfg.hotline || '').trim();
+    var zalo = String(cfg.zalo || cfg.zaloPhone || cfg.zaloUrl || phone || '').trim();
+    var fb = String(cfg.messenger || cfg.facebook || cfg.facebookUrl || cfg.meta || cfg.fanpage || '').trim();
+    // Google Maps dùng tọa độ do quản trị viên nhập, không suy ra từ địa chỉ.
+    var mapLat = String(cfg.mapLat || '').trim();
+    var mapLng = String(cfg.mapLng || '').trim();
+    var latNum = Number(mapLat);
+    var lngNum = Number(mapLng);
+    var hasMapCoords = mapLat !== '' && mapLng !== '' && isFinite(latNum) && isFinite(lngNum) && latNum >= -90 && latNum <= 90 && lngNum >= -180 && lngNum <= 180;
+
+    var icoCall = document.getElementById('icoCall');
+    var icoZalo = document.getElementById('icoZalo');
+    var icoMeta = document.getElementById('icoMeta');
+    var mapWrap = document.getElementById('fMapWrap');
+    var mapFrame = document.getElementById('fMap');
+
+    if (icoCall) {
+      if (phone) {
+        icoCall.href = 'tel:' + digitsOnly(phone);
+        icoCall.classList.remove('hidden');
+      } else {
+        icoCall.classList.add('hidden');
+      }
+    }
+    function showZaloNumber(displayNum, digits) {
+      if (!icoZalo) return;
+      icoZalo.classList.remove('hidden');
+      icoZalo.href = 'javascript:void(0)';
+      icoZalo.removeAttribute('target');
+      icoZalo.title = 'Zalo: ' + displayNum;
+      icoZalo.onclick = function (ev) {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+        try { if (navigator.clipboard && digits) navigator.clipboard.writeText(digits); } catch (e) {}
+        if (typeof toast === 'function') toast('Zalo: ' + displayNum);
+        else alert('Zalo: ' + displayNum);
+        return false;
+      };
+    }
+    function hideZaloNumber() {
+      if (icoZalo) {
+        icoZalo.classList.add('hidden');
+        icoZalo.onclick = null;
+      }
+    }
+    if (icoZalo) {
+      var zaloDigits = normalizePhoneDigits(zalo || phone);
+      if (zaloDigits) {
+        // Hiển thị dạng 0xxx cho dễ đọc
+        var display = zaloDigits;
+        if (display.indexOf('84') === 0 && display.length >= 11) display = '0' + display.slice(2);
+        showZaloNumber(display, zaloDigits);
+      } else {
+        hideZaloNumber();
+      }
+    }
+    if (icoMeta) {
+      icoMeta.title = 'Messenger';
+      icoMeta.setAttribute('aria-label', 'Messenger');
+      icoMeta.classList.remove('hidden');
+      if (fb) {
+        if (!/^https?:\/\//i.test(fb)) fb = 'https://' + fb.replace(/^\/+/, '');
+        // Đưa về messenger nếu là link facebook page
+        var messUrl = fb;
+        if (/facebook\.com\//i.test(fb) && !/messenger\.com|m\.me\//i.test(fb)) {
+          messUrl = fb.replace(/https?:\/\/(www\.)?facebook\.com\//i, 'https://m.me/').replace(/\/$/, '');
+        }
+        icoMeta.href = messUrl;
+        icoMeta.target = '_blank';
+        icoMeta.rel = 'noopener';
+        icoMeta.onclick = null;
+      } else {
+        icoMeta.href = 'javascript:void(0)';
+        icoMeta.removeAttribute('target');
+        icoMeta.onclick = function (ev) {
+          if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+          if (typeof toast === 'function') toast('Chưa cấu hình link Messenger / Facebook trong Cấu hình cổng');
+          else alert('Chưa cấu hình link Messenger / Facebook');
+          return false;
+        };
+      }
+    }
+
+    if (mapWrap && mapFrame) {
+      if (hasMapCoords) {
+        var q = encodeURIComponent(latNum + ',' + lngNum);
+        mapFrame.src = 'https://maps.google.com/maps?q=' + q + '&z=16&output=embed';
+        mapWrap.classList.remove('hidden');
+      } else {
+        mapFrame.removeAttribute('src');
+        mapWrap.classList.add('hidden');
+      }
+    }
+
+    // Fallback: lấy số từ dòng liên hệ nếu config rỗng
+    if (icoZalo && icoZalo.classList.contains('hidden')) {
+      var contactEl = document.getElementById('fContact');
+      var contactTxt = contactEl ? (contactEl.textContent || '') : '';
+      var m = contactTxt.match(/(?:\+?84|0)\d[\d.\s-]{7,}/);
+      if (m) {
+        var zd = normalizePhoneDigits(m[0]);
+        if (zd) {
+          var disp = zd.indexOf('84') === 0 && zd.length >= 11 ? ('0' + zd.slice(2)) : zd;
+          showZaloNumber(disp, zd);
+        }
+      }
+    }
+    if (icoCall && icoCall.classList.contains('hidden')) {
+      var contactEl2 = document.getElementById('fContact');
+      var contactTxt2 = contactEl2 ? (contactEl2.textContent || '') : '';
+      var m2 = contactTxt2.match(/(?:\+?84|0)\d[\d.\s-]{7,}/);
+      if (m2) {
+        icoCall.href = 'tel:' + digitsOnly(m2[0]);
+        icoCall.classList.remove('hidden');
+      }
+    }
+  }
+
+  var _visitTracked = false;
+  function trackVisit() {
+    var el = document.getElementById('visitCount');
+    if (!el) return;
+
+    function setCount(n) {
+      var num = Number(n);
+      if (!isFinite(num) || num < 0) num = 0;
+      el.textContent = num.toLocaleString('vi-VN');
+    }
+
+    // Ưu tiên API (GAS) nếu có; không thì dùng localStorage + session
+    if (!_visitTracked) {
+      _visitTracked = true;
+      api('publicVisit', {}).then(function (d) {
+        if (d && (d.count != null || d.visits != null)) {
+          setCount(d.count != null ? d.count : d.visits);
+          return;
+        }
+        throw new Error('no count');
+      }).catch(function () {
+        try {
+          var key = 'pbm_visit_total';
+          var sess = 'pbm_visit_sess';
+          var total = parseInt(localStorage.getItem(key) || '0', 10) || 0;
+          if (!sessionStorage.getItem(sess)) {
+            total += 1;
+            localStorage.setItem(key, String(total));
+            sessionStorage.setItem(sess, '1');
+          }
+          setCount(total);
+        } catch (e) {
+          setCount(1);
+        }
+      });
+    } else {
+      try {
+        var t = parseInt(localStorage.getItem('pbm_visit_total') || '0', 10) || 0;
+        if (t) setCount(t);
+      } catch (e) {}
+    }
   }
 
   function paintPublicShell() {
@@ -1049,6 +1323,8 @@
     setText('#fAddr', cfg.address || 'Địa chỉ đơn vị');
     setText('#fContact', [cfg.phone && ('ĐT: ' + cfg.phone), cfg.email].filter(Boolean).join(' · ') || '—');
     applyLogo();
+    paintFooterExtras(cfg);
+    trackVisit();
 
     // Logo click = trang chủ; nav hỗ trợ menu cấp 2–3
     var all = homeMenus();
@@ -1369,6 +1645,23 @@
         });
         return tag.replace(/<img\b/i, '<img referrerpolicy="no-referrer"');
       });
+      // Bảo đảm class lưới ảnh (1/2/3/4) còn hiệu lực
+      html = html.replace(/<div([^>]*class=["'][^"']*media-gallery[^"']*["'][^>]*)>/gi, function (full, attrs) {
+        var layout = '1';
+        var m1 = attrs.match(/media-gallery-([1-4])/);
+        if (m1) layout = m1[1];
+        var m2 = attrs.match(/data-layout=["']([1-4])["']/);
+        if (m2) layout = m2[1];
+        // chuẩn hoá class
+        attrs = attrs.replace(/class=(['"])([^'"]*)\1/i, function (_, q, cls) {
+          cls = cls.replace(/media-gallery-[1-4]/g, '').replace(/\s+/g, ' ').trim();
+          if (cls.indexOf('media-gallery') < 0) cls = (cls + ' media-gallery').trim();
+          cls = cls + ' media-gallery-' + layout;
+          return 'class=' + q + cls + q;
+        });
+        if (!/data-layout=/.test(attrs)) attrs += ' data-layout="' + layout + '"';
+        return '<div' + attrs + '>';
+      });
       var dt = (p.publishedAt || p.createdAt || '').toString().slice(0, 10);
       setHtml('#publicMain',
         '<article class="panel article">' +
@@ -1633,14 +1926,34 @@
     var extraPdfs = [];
     var extraHtmlFiles = []; // { name, html }
     var bodySeed = '';
+    var layoutSeed = '1';
     try {
       if (post.contentHtml) {
         var tmp = String(post.contentHtml);
         var mm;
-        // Ảnh media-img
-        var reImg = /<p class="media-img">[\s\S]*?<img[^>]+src=["'](https?:[^"']+)["'][^>]*>[\s\S]*?<\/p>/gi;
+        // Layout gallery (nếu có)
+        var reLay = /class=["'][^"']*media-gallery-([1-4])[^"']*["']/i;
+        var lm = reLay.exec(tmp);
+        if (lm) layoutSeed = lm[1];
+        // Ảnh trong gallery hoặc media-img đơn (+ chú thích)
+        var reImg = /<div class="media-img"[^>]*>[\s\S]*?<img[^>]+src=["'](https?:[^"']+)["'][^>]*>[\s\S]*?(?:<p class="media-cap">([\s\S]*?)<\/p>)?[\s\S]*?<\/div>/gi;
         while ((mm = reImg.exec(tmp))) {
-          if (extraImgs.indexOf(mm[1]) < 0) extraImgs.push(mm[1]);
+          var cap = (mm[2] || '').replace(/<[^>]+>/g, '').trim();
+          extraImgs.push({ url: mm[1], caption: cap });
+        }
+        if (!extraImgs.length) {
+          reImg = /<p class="media-img">[\s\S]*?<img[^>]+src=["'](https?:[^"']+)["'][^>]*>[\s\S]*?<\/p>/gi;
+          while ((mm = reImg.exec(tmp))) {
+            extraImgs.push({ url: mm[1], caption: '' });
+          }
+        }
+        // Google Forms đã nhúng: đưa URL trở lại ô chỉnh sửa khi sửa bài.
+        // Hỗ trợ cả bài cũ (iframe) và bài mới (chỉ nút Open Tab).
+        var reForm = /<div class="media-embed-wrap[^"]*media-form[^"]*"[^>]*>[\s\S]*?<\/div>/gi;
+        while ((mm = reForm.exec(tmp))) {
+          var formBlock = mm[0];
+          var formUrlMatch = /(?:data-form-url|href|src)=["'](https?:[^"']+)["']/i.exec(formBlock);
+          if (formUrlMatch) extraPdfs.push({ url: formUrlMatch[1].replace(/[?&]embedded=true(?:&|$)/i, '').replace(/[?&]$/, ''), title: 'Khảo sát Google Forms' });
         }
         // PDF
         var rePdf = /<div class="media-pdf"[\s\S]*?<iframe[^>]+src=["'](https?:[^"']+)["'][^>]*>[\s\S]*?<\/div>/gi;
@@ -1669,6 +1982,8 @@
         }
         // Body text: bỏ media blocks
         var clean = tmp
+          .replace(/<div class="media-gallery[\s\S]*?<\/div>/gi, '')
+          .replace(/<div class="media-img"[\s\S]*?<\/div>/gi, '')
           .replace(/<p class="media-img">[\s\S]*?<\/p>/gi, '')
           .replace(/<div class="media-pdf"[\s\S]*?<\/div>/gi, '')
           .replace(/<div class="media-embed-wrap"[\s\S]*?<\/div>/gi, '')
@@ -1714,17 +2029,32 @@
       '<div class="btn-group img-actions">' +
       '<button type="button" class="btn btn-outline" id="btnAddImgUrl">+ Thêm URL ảnh</button>' +
       '<label class="btn btn-outline file-btn">Upload ảnh<input type="file" id="postImgFile" accept="image/*" hidden multiple></label>' +
+      '<div class="img-layout-row">' +
+      '<select id="imgLayout" name="imgLayout" title="Bố cục ảnh hiển thị" aria-label="Bố cục ảnh hiển thị">' +
+      '<option value="1">Tuần tự (1 ảnh / hàng)</option>' +
+      '<option value="2">Ảnh đôi (2 ảnh / hàng)</option>' +
+      '<option value="3">3 ảnh / hàng</option>' +
+      '<option value="4">4 ảnh / hàng</option>' +
+      '</select></div>' +
       '<span class="dim" id="upMsg"></span></div></div></div>' +
 
       '<div class="form-section">' +
       '<div class="form-section-title">PDF đính kèm (nhúng xem trong bài)</div>' +
       '<div class="img-block">' +
-      '<div class="img-block-head"><b>File PDF</b><span class="dim">Upload hoặc dán link Drive/PDF</span></div>' +
+      '<div class="img-block-head"><b>Đường dẫn PDF</b><span class="dim">Dán link PDF hoặc Google Drive vào ô bên dưới</span></div>' +
+      '<div class="media-url-entry"><input type="url" id="pdfUrlInput" placeholder="Dán URL PDF / link Google Drive tại đây" inputmode="url"><button type="button" class="btn btn-outline" id="btnAddPdfUrl">Thêm PDF</button></div>' +
       '<div id="pdfList" class="img-list"></div>' +
       '<div class="btn-group img-actions">' +
-      '<button type="button" class="btn btn-outline" id="btnAddPdfUrl">+ Thêm URL PDF</button>' +
       '<label class="btn btn-outline file-btn">Upload PDF<input type="file" id="postPdfFile" accept="application/pdf,.pdf" hidden multiple></label>' +
       '<span class="dim" id="upPdfMsg"></span></div></div></div>' +
+
+      '<div class="form-section">' +
+      '<div class="form-section-title">Khảo sát Google Forms</div>' +
+      '<div class="img-block">' +
+      '<div class="img-block-head"><b>Đường dẫn biểu mẫu</b><span class="dim">Dán link gửi biểu mẫu Google Forms</span></div>' +
+      '<div class="media-url-entry"><input type="url" id="formUrlInput" placeholder="https://docs.google.com/forms/.../viewform" inputmode="url"><button type="button" class="btn btn-outline" id="btnAddFormUrl">Thêm khảo sát</button></div>' +
+      '<p class="dim" style="margin:8px 0 0">Biểu mẫu được nhúng trong bài viết; người đọc có thể mở khảo sát bên ngoài nếu điện thoại không hiển thị.</p>' +
+      '</div></div>' +
 
       '<div class="form-section">' +
       '<div class="form-section-title">Nhúng HTML (nạp file .html)</div>' +
@@ -1751,31 +2081,48 @@
       '<button class="btn btn-outline" type="button" id="btnCancelPost">Hủy</button>' +
       '</div></form></div>');
 
-    var imgUrls = extraImgs.slice();
+    // Chuẩn hoá danh sách ảnh: {url, caption}
+    var imgItems = (extraImgs || []).map(function (it) {
+      if (typeof it === 'string') return { url: it, caption: '' };
+      return { url: String((it && it.url) || ''), caption: String((it && it.caption) || '') };
+    }).filter(function (it) { return it.url; });
+    var imgLayoutSel = el('imgLayout');
+    if (imgLayoutSel) {
+      try { imgLayoutSel.value = String(layoutSeed || '1'); } catch (e1) {}
+    }
+    if (imgLayoutSel && !imgLayoutSel.value) imgLayoutSel.value = '1';
     var pdfItems = extraPdfs.slice(); // {url, title}
     var htmlItems = extraHtmlFiles.slice(); // {name, html}
 
     function renderImgList() {
       var box = el('imgList');
       if (!box) return;
-      if (!imgUrls.length) {
+      if (!imgItems.length) {
         box.innerHTML = '<p class="dim empty-imgs">Chưa có ảnh trong bài.</p>';
         return;
       }
-      box.innerHTML = imgUrls.map(function (u, i) {
-        return '<div class="img-row">' +
-          '<img src="' + esc(fixDriveUrl(u)) + '" alt="" onerror="this.style.opacity=.25">' +
-          '<input type="text" value="' + esc(u) + '" data-i="' + i + '">' +
+      box.innerHTML = imgItems.map(function (it, i) {
+        return '<div class="img-row img-row-cap">' +
+          '<img src="' + esc(fixDriveUrl(it.url)) + '" alt="" onerror="this.style.opacity=.25">' +
+          '<div class="img-row-fields">' +
+          '<input type="text" value="' + esc(it.url) + '" data-i="' + i + '" data-field="url" placeholder="URL ảnh">' +
+          '<input type="text" value="' + esc(it.caption || '') + '" data-i="' + i + '" data-field="caption" placeholder="Ghi chú / tên ảnh / nội dung ảnh">' +
+          '</div>' +
           '<button type="button" class="btn-sm btn-danger" data-rm="' + i + '">Xóa</button></div>';
       }).join('');
       $$('#imgList [data-rm]').forEach(function (b) {
         b.onclick = function () {
-          imgUrls.splice(Number(b.getAttribute('data-rm')), 1);
+          imgItems.splice(Number(b.getAttribute('data-rm')), 1);
           renderImgList();
         };
       });
       $$('#imgList input[data-i]').forEach(function (inp) {
-        inp.onchange = function () { imgUrls[Number(inp.getAttribute('data-i'))] = inp.value.trim(); };
+        inp.onchange = function () {
+          var i = Number(inp.getAttribute('data-i'));
+          var field = inp.getAttribute('data-field') || 'url';
+          if (!imgItems[i]) return;
+          imgItems[i][field] = inp.value.trim();
+        };
       });
     }
 
@@ -1787,9 +2134,10 @@
         return;
       }
       box.innerHTML = pdfItems.map(function (it, i) {
+        var isForm = /google forms/i.test(it.title || '') || /docs\.google\.com\/forms/i.test(it.url || '');
         return '<div class="img-row pdf-row">' +
-          '<span class="pdf-icon">📄</span>' +
-          '<input type="text" value="' + esc(it.url) + '" data-pdf-i="' + i + '" placeholder="URL PDF">' +
+          '<span class="pdf-icon">' + (isForm ? '📝' : '📄') + '</span>' +
+          '<input type="text" value="' + esc(it.url) + '" data-pdf-i="' + i + '" placeholder="' + (isForm ? 'URL Google Forms' : 'URL PDF') + '">' +
           '<button type="button" class="btn-sm btn-danger" data-pdf-rm="' + i + '">Xóa</button></div>';
       }).join('');
       $$('#pdfList [data-pdf-rm]').forEach(function (b) {
@@ -1837,7 +2185,7 @@
 
     el('btnAddImgUrl').onclick = function () {
       var u = prompt('Dán URL ảnh:');
-      if (u) { imgUrls.push(u.trim()); renderImgList(); }
+      if (u) { imgItems.push({ url: u.trim(), caption: '' }); renderImgList(); }
     };
     el('postImgFile').onchange = function () {
       var files = Array.prototype.slice.call(el('postImgFile').files || []);
@@ -1848,7 +2196,7 @@
         chain = chain.then(function () {
           return uploadFileInput(f).then(function (res) {
             var url = res.url || fixDriveUrl(res.fileId || '');
-            imgUrls.push(url);
+            imgItems.push({ url: url, caption: (f && f.name) ? String(f.name).replace(/\.[^.]+$/, '') : '' });
             renderImgList();
           });
         });
@@ -1864,8 +2212,21 @@
     };
 
     el('btnAddPdfUrl').onclick = function () {
-      var u = prompt('Dán URL PDF hoặc link Google Drive:');
-      if (u) { pdfItems.push({ url: u.trim(), title: 'Tài liệu PDF' }); renderPdfList(); }
+      var input = el('pdfUrlInput');
+      var u = input ? String(input.value || '').trim() : '';
+      if (!u) { toast('Vui lòng dán URL PDF hoặc link Google Drive'); if (input) input.focus(); return; }
+      pdfItems.push({ url: u, title: 'Tài liệu PDF' });
+      if (input) input.value = '';
+      renderPdfList();
+    };
+    el('btnAddFormUrl').onclick = function () {
+      var input = el('formUrlInput');
+      var u = input ? String(input.value || '').trim() : '';
+      if (!u) { toast('Vui lòng dán đường dẫn Google Forms'); if (input) input.focus(); return; }
+      if (!/docs\.google\.com\/forms\//i.test(u)) { toast('Đường dẫn chưa đúng định dạng Google Forms'); if (input) input.focus(); return; }
+      pdfItems.push({ url: u, title: 'Khảo sát Google Forms' });
+      if (input) input.value = '';
+      renderPdfList();
     };
     el('postPdfFile').onchange = function () {
       var files = Array.prototype.slice.call(el('postPdfFile').files || []);
@@ -1940,20 +2301,40 @@
 
       // Đồng bộ URL ảnh/PDF từ input
       $$('#imgList input[data-i]').forEach(function (inp) {
-        imgUrls[Number(inp.getAttribute('data-i'))] = inp.value.trim();
+        var i = Number(inp.getAttribute('data-i'));
+        var field = inp.getAttribute('data-field') || 'url';
+        if (!imgItems[i]) imgItems[i] = { url: '', caption: '' };
+        imgItems[i][field] = inp.value.trim();
       });
       $$('#pdfList input[data-pdf-i]').forEach(function (inp) {
         var i = Number(inp.getAttribute('data-pdf-i'));
         if (pdfItems[i]) pdfItems[i].url = inp.value.trim();
       });
-      imgUrls = imgUrls.filter(Boolean).map(fixDriveUrl);
+      imgItems = imgItems.filter(function (it) { return it && it.url; }).map(function (it) {
+        return { url: fixDriveUrl(it.url), caption: String(it.caption || '').trim() };
+      });
       pdfItems = pdfItems.filter(function (it) { return it && it.url; });
 
       // Nội dung: text (có auto-link + auto-img) + video trước, media cuối
       var body = buildContentHtml(fd.bodyText, '', fd.videoUrl);
-      var mediaHtml = imgUrls.map(function (u) {
-        return '<p class="media-img"><img src="' + esc(u) + '" alt="" loading="lazy"></p>';
-      }).join('');
+      var layoutVal = '1';
+      var layoutEl = form.querySelector('#imgLayout') || el('imgLayout');
+      if (layoutEl && layoutEl.value) layoutVal = String(layoutEl.value);
+      else if (fd.imgLayout) layoutVal = String(fd.imgLayout);
+      if (['1','2','3','4'].indexOf(layoutVal) < 0) layoutVal = '1';
+      try { console.log('[layout]', layoutVal, 'images', imgItems.length); } catch (eLog) {}
+      var mediaHtml = '';
+      if (imgItems.length) {
+        var imgs = imgItems.map(function (it) {
+          var cap = String(it.caption || '').trim();
+          var alt = esc(cap || '');
+          return '<div class="media-img">' +
+            '<img src="' + esc(it.url) + '" alt="' + alt + '" loading="lazy">' +
+            (cap ? ('<p class="media-cap">' + esc(cap) + '</p>') : '') +
+            '</div>';
+        }).join('');
+        mediaHtml = '<div class="media-gallery media-gallery-' + layoutVal + '" data-layout="' + layoutVal + '">' + imgs + '</div>';
+      }
       var pdfHtml = pdfItems.map(function (it) {
         return buildPdfEmbed(it.url, it.title);
       }).join('');
@@ -2502,8 +2883,13 @@
       field('Tiêu đề cột Hệ thống ở chân trang', 'footerSystemTitle', c.footerSystemTitle || 'Hệ thống') +
       field('Mô tả cột Hệ thống ở chân trang', 'footerSystemText', c.footerSystemText || 'Cổng thông tin · Nội bộ nhà trường') +
       field('Địa chỉ', 'address', c.address) +
+      field('Vĩ độ bản đồ (Latitude)', 'mapLat', c.mapLat || '', 'text') +
+      field('Kinh độ bản đồ (Longitude)', 'mapLng', c.mapLng || '', 'text') +
+      '<p class="config-field-help span2">Nhập tọa độ Google Maps dạng số thập phân, ví dụ: 10.3867 và 105.4356. Bản đồ chỉ lấy theo hai tọa độ này, không dò theo địa chỉ.</p>' +
       field('Điện thoại', 'phone', c.phone) +
       field('Email', 'email', c.email) +
+      field('Zalo (số điện thoại)', 'zalo', c.zalo || c.zaloPhone || '') +
+      field('Facebook / Meta (URL trang)', 'facebook', c.facebook || c.facebookUrl || '') +
       field('Tiêu đề hero', 'welcomeTitle', c.welcomeTitle) +
       '</div>' +
       '<div class="config-text-fields">' +
@@ -2539,7 +2925,13 @@
       '</div><div class="btn-group" style="margin-top:10px">' +
       '<label class="btn btn-outline file-btn">Tải logo<input type="file" id="logoFile" accept="image/*,.ico" hidden></label>' +
       '<span class="dim" id="logoUpMsg"></span></div></div>' +
-      '<div class="form-footer"><button class="btn btn-primary" type="submit">Lưu cấu hình</button></div></form>' +
+      '<div class="form-footer">' +
+      '<button class="btn btn-primary" type="submit">Lưu cấu hình</button>' +
+      '<button class="btn ' + (isMaintenance(c) ? 'btn-maint-off' : 'btn-maint') + '" type="button" id="btnMaintenance">' +
+      (isMaintenance(c) ? 'Tắt bảo trì hệ thống' : 'Bảo trì hệ thống') + '</button>' +
+      '<span class="maint-status ' + (isMaintenance(c) ? 'on' : 'off') + '" id="maintStatus">' +
+      (isMaintenance(c) ? 'Đang bật bảo trì' : 'Đang hoạt động bình thường') + '</span>' +
+      '</div></form>' +
       '<div class="danger-zone"><div class="form-section-title">Vùng nguy hiểm (cần admin đã đăng nhập)</div>' +
       '<p class="dim">Không hoàn tác.</p><div class="btn-group">' +
       '<button type="button" class="btn btn-danger-solid" id="btnDelPosts">Xóa tất cả bài đăng</button>' +
@@ -2552,7 +2944,7 @@
       e.preventDefault();
       var fd = new FormData(e.target);
       var config = {};
-      ['schoolName','logoUrl','headerSubtitle','footerSystemTitle','footerSystemText','address','phone','email','welcomeTitle','welcomeText','introHtml',
+      ['schoolName','logoUrl','headerSubtitle','footerSystemTitle','footerSystemText','address','mapLat','mapLng','phone','email','zalo','facebook','welcomeTitle','welcomeText','introHtml',
         'homeAppsLimit','galleryCount','homeNewsLimit','homeNoticeLimit','menuPostLimit','homePostLimit','driveFolderId','bannerUrl',
         'homeOrderIntro','homeOrderApps','homeOrderGallery','homeOrderNews','homeOrderNotice','homeOrderContact'
       ].forEach(function (k) { if (fd.has(k)) config[k] = fd.get(k); });
@@ -2562,9 +2954,37 @@
       });
       api('saveConfig', { config: config }).then(function () {
         state.config = Object.assign({}, state.config, config);
-        applyLogo(); paintSide(); toast('Đã lưu cấu hình');
+        applyLogo(); paintSide(); paintFooterExtras(state.config); toast('Đã lưu cấu hình');
       }).catch(function (err) { toast(err.message); });
     };
+
+    var btnMaint = el('btnMaintenance');
+    if (btnMaint) btnMaint.onclick = function () {
+      var on = isMaintenance(state.config);
+      if (on) {
+        if (!confirm('Tắt chế độ bảo trì và mở lại trang công khai?')) return;
+        api('saveConfig', { config: { maintenanceMode: 'false' } }).then(function () {
+          state.config = Object.assign({}, state.config, { maintenanceMode: 'false' });
+          toast('Đã tắt bảo trì');
+          renderConfig();
+        }).catch(function (err) { toast(err.message); });
+        return;
+      }
+      var currentMsg = String((state.config && state.config.maintenanceMessage) || '');
+      var msg = prompt('Nhập nội dung thông báo bảo trì (hiển thị cho người dùng):', currentMsg);
+      if (msg === null) return; // cancel
+      msg = String(msg || '').trim();
+      if (!msg) {
+        msg = 'Hệ thống đang được nâng cấp / bảo trì. Vui lòng quay lại sau.';
+      }
+      if (!confirm('Bật bảo trì? Trang công khai sẽ chỉ hiện thông báo, không tải dữ liệu.')) return;
+      api('saveConfig', { config: { maintenanceMode: 'true', maintenanceMessage: msg } }).then(function () {
+        state.config = Object.assign({}, state.config, { maintenanceMode: 'true', maintenanceMessage: msg });
+        toast('Đã bật bảo trì hệ thống');
+        renderConfig();
+      }).catch(function (err) { toast(err.message); });
+    };
+
     var lf = el('logoFile');
     if (lf) lf.onchange = function () {
       var f = lf.files && lf.files[0]; if (!f) return;
@@ -2687,7 +3107,13 @@
 
     function startPublic() {
       api('publicBootstrap', {}).then(function (d) {
-        apply(d, false); showPublic();
+        apply(d, false);
+        if (isMaintenance(state.config)) {
+          state.mode = 'public';
+          renderMaintenanceScreen(state.config);
+        } else {
+          showPublic();
+        }
       }).catch(function (e) {
         console.warn(e.message);
         state.config = {
