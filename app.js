@@ -663,7 +663,7 @@
     var cls = extraClass ? (' class="' + extraClass + '"') : '';
     var fb = rest.length ? ' data-fbs="' + esc(rest.join('|')) + '"' : '';
     return '<img' + cls + ' src="' + esc(primary) + '" alt="" loading="lazy" decoding="async"' + fb +
-      ' onload="this.classList.add(\'is-loaded\');var p=this.parentNode;if(p)p.classList.remove(\'is-loading\');"' +
+      ' onload="var p=this.parentNode;if(p)p.classList.remove(\'is-loading\');"' +
       ' onerror="window.__thumbFb&&window.__thumbFb(this)">';
   }
 
@@ -673,12 +673,57 @@
     return m ? m[1] : '';
   }
 
+
+  /** Ảnh xem trước từ file Drive (kể cả PDF) */
+  function driveThumbUrl(idOrUrl) {
+    var id = extractDriveId(idOrUrl) || String(idOrUrl || '').trim();
+    if (!id || !/^[a-zA-Z0-9_-]{10,}$/.test(id)) return '';
+    return 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1000';
+  }
+
+  /** Lấy URL ảnh minh họa: thumbnailUrl hoặc trang đầu PDF trên Drive */
+  function resolvePostThumb(p) {
+    var thumb = String((p && p.thumbnailUrl) || '').trim();
+    if (thumb) {
+      // Link PDF Drive → dùng thumbnail Google tạo sẵn
+      if (/\.pdf(\?|#|$)/i.test(thumb) || /drive\.google\.com\/file\/d\//i.test(thumb)) {
+        var t = driveThumbUrl(thumb);
+        if (t) return t;
+      }
+      // Không dùng form làm thumb
+      if (/docs\.google\.com\/forms/i.test(thumb)) return '';
+      return thumb;
+    }
+    var html = String((p && p.contentHtml) || '');
+    if (!html) return '';
+    // Ảnh trong nội dung
+    var reImg = /src=["'](https?:[^"']+)["']/gi;
+    var m;
+    while ((m = reImg.exec(html))) {
+      if (isImageUrl(m[1])) return m[1];
+    }
+    // PDF Drive trong media-pdf / iframe
+    var rePdf = /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})/i;
+    var mp = html.match(rePdf);
+    if (mp) return driveThumbUrl(mp[1]);
+    var reId = /[?&]id=([a-zA-Z0-9_-]{10,})/i;
+    if (/media-pdf|application\/pdf|\.pdf/i.test(html)) {
+      var mi = html.match(reId);
+      if (mi) return driveThumbUrl(mi[1]);
+    }
+    return '';
+  }
+
   function isImageUrl(u) {
     u = String(u || '').trim();
     if (!u) return false;
+    // PDF / form không phải ảnh minh họa
+    if (/\.pdf(\?|#|$)/i.test(u) || /docs\.google\.com\/forms/i.test(u)) return false;
     if (/\.(jpe?g|png|gif|webp|bmp|svg)(\?|#|$)/i.test(u)) return true;
-    if (/lh3\.googleusercontent\.com|drive\.google\.com\/uc|googleusercontent\.com\/d\//i.test(u)) return true;
+    if (/lh3\.googleusercontent\.com|googleusercontent\.com\/d\//i.test(u)) return true;
+    if (/drive\.google\.com\/(uc|file|open|thumbnail)/i.test(u)) return true;
     if (/\/thumbnail\?id=/i.test(u)) return true;
+    if (extractDriveId(u)) return true;
     return false;
   }
 
@@ -1118,16 +1163,8 @@
   }
 
   function postCard(p) {
-    // Ảnh minh họa: chỉ nhận URL ảnh thật (không lấy link Drive/form/docs)
-    var thumbSrc = String(p.thumbnailUrl || '').trim();
-    if (thumbSrc && !isImageUrl(thumbSrc)) thumbSrc = '';
-    if (!thumbSrc && p.contentHtml) {
-      var re = /src=["'](https?:[^"']+)["']/gi;
-      var mImg;
-      while ((mImg = re.exec(String(p.contentHtml)))) {
-        if (isImageUrl(mImg[1])) { thumbSrc = mImg[1]; break; }
-      }
-    }
+    // Ảnh minh họa: link ảnh, hoặc trang đầu PDF (Drive thumbnail)
+    var thumbSrc = resolvePostThumb(p);
     var cat = p.category || 'Thông báo';
     var thumb;
     if (thumbSrc) {
@@ -1816,6 +1853,13 @@
     bindPostClicks('#publicMain');
     $$('#publicMain .notice-list [data-post]').forEach(function (li) {
       li.style.cursor = 'pointer';
+    });
+    // Ảnh đã cache: bỏ trạng thái loading để xem trước hiện ngay
+    $$('#publicMain .post-thumb img').forEach(function (img) {
+      if (img.complete && img.naturalWidth) {
+        var p = img.parentNode;
+        if (p) p.classList.remove('is-loading');
+      }
     });
   }
 
@@ -2603,7 +2647,14 @@
 
       if (!fd.publishedAt) fd.publishedAt = today;
       if (/^\d{4}-\d{2}-\d{2}$/.test(fd.publishedAt)) fd.publishedAt = fd.publishedAt + 'T00:00:00.000Z';
-      if (fd.thumbnailUrl) fd.thumbnailUrl = publicImgSrc(fd.thumbnailUrl);
+      if (fd.thumbnailUrl) {
+        // PDF Drive → lưu dạng thumbnail để card public hiện minh họa
+        var tt = resolvePostThumb({ thumbnailUrl: fd.thumbnailUrl, contentHtml: '' });
+        fd.thumbnailUrl = tt || publicImgSrc(fd.thumbnailUrl);
+      } else if (pdfItems && pdfItems.length) {
+        var pt = driveThumbUrl(pdfItems[0].url);
+        if (pt) fd.thumbnailUrl = pt;
+      }
       if (!fd.postId) delete fd.postId;
       delete fd.bodyText; delete fd.videoUrl;
 
