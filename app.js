@@ -512,6 +512,45 @@
     });
   }
 
+
+  var PUBLIC_CACHE_KEY = 'pbm_public_bootstrap_v1';
+  var PUBLIC_CACHE_MAX_AGE = 10 * 60 * 1000; // 10 phút vẫn dùng để hiện ngay
+
+  function savePublicCache(d) {
+    try {
+      if (!d || !d.config) return;
+      var payload = {
+        t: Date.now(),
+        config: d.config || {},
+        menus: d.menus || [],
+        apps: d.apps || [],
+        posts: d.posts || [],
+        categories: d.categories || []
+      };
+      localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function loadPublicCache() {
+    try {
+      var raw = localStorage.getItem(PUBLIC_CACHE_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !o.config) return null;
+      // Cho phép hiện cache cũ; vẫn refresh API phía sau
+      return {
+        config: o.config || {},
+        menus: o.menus || [],
+        apps: o.apps || [],
+        posts: o.posts || [],
+        categories: o.categories || [],
+        user: null,
+        isAdmin: false,
+        _cachedAt: o.t || 0
+      };
+    } catch (e) { return null; }
+  }
+
   function apply(d, withUser) {
     state.config = d.config || state.config || {};
     state.menus = (d.menus || []).filter(function (m) { return String(m.status) !== 'OFF'; });
@@ -1290,6 +1329,7 @@
       state.apps = d.apps || state.apps;
       state.categories = d.categories || state.categories;
       state.posts = d.posts || [];
+      savePublicCache({ config: state.config, menus: state.menus, apps: state.apps, posts: state.posts, categories: state.categories });
       paintPublicShell();
       if (state.viewingPostId) return;
       var deepId = readDeepPostId();
@@ -1623,12 +1663,14 @@
 
   /** Bài theo menu: giới hạn menuPostLimit (mặc định 8), tìm kiếm và phân trang. */
   function renderMenuPosts(menuTitle, page, keyword) {
-    keyword = String(keyword || '').trim();
+    // Giữ khoảng trắng khi đang gõ; chỉ trim khi lọc kết quả
+    keyword = String(keyword || '');
+    var keywordFilter = keyword.trim();
     page = Number(page) || 1;
     state.viewingPostId = null;
     state.publicView = { type: 'menu', title: String(menuTitle || ''), page: page, keyword: keyword };
     var allList = postsByCategory(menuTitle);
-    var normalizedKeyword = keyword.toLocaleLowerCase('vi');
+    var normalizedKeyword = keywordFilter.toLocaleLowerCase('vi');
     function searchableText(post) {
       var raw = [post.title || '', post.summary || '', post.contentHtml || '', post.content || ''].join(' ');
       var box = document.createElement('div');
@@ -1764,7 +1806,12 @@
     var galleryHtml = gallery.length
       ? '<section class="sec"><div class="sec-h"><h2>Hình ảnh nhà trường</h2></div>' +
         '<div class="gallery">' + gallery.map(function (src) {
-          return '<div class="gallery-item hover-zoom" role="button" tabindex="0" title="Bấm để phóng to"><img src="' + esc(publicImgSrc(src)) + '" alt="Hình ảnh nhà trường" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'no-img\')"></div>';
+          src = String(src || '').trim();
+          if (!src) return '';
+          var isDrive = /drive\.google|googleusercontent|docs\.google|thumbnail\?id=/i.test(src) || !!extractDriveId(src);
+          var imgSrc = isDrive ? publicImgSrc(src) : src;
+          var refAttr = isDrive ? ' referrerpolicy="no-referrer"' : '';
+          return '<div class="gallery-item hover-zoom" role="button" tabindex="0" title="Bấm để phóng to"><img src="' + esc(imgSrc) + '" alt="Hình ảnh nhà trường" loading="lazy" decoding="async"' + refAttr + ' onerror="this.parentNode.classList.add(\'no-img\')"></div>';
         }).join('') + '</div></section>'
       : '';
 
@@ -3408,28 +3455,49 @@
 
   function boot() {
     hide('#overlay');
-    // Hiện khung trang chủ ngay (tránh chờ API lâu)
     show('#publicApp');
     hide('#workApp');
-    setHtml('#publicMain',
-      '<section class="hero"><div class="hero-content"><div class="badge">Đang tải…</div>' +
-      '<h1>Cổng thông tin trường học</h1><p class="dim">Đang lấy dữ liệu…</p></div></section>');
+    state.mode = 'public';
+
+    // 1) Hiện NGAY từ cache máy (nếu có) — không chờ mạng
+    var cached = loadPublicCache();
+    if (cached) {
+      apply(cached, false);
+      if (isMaintenance(state.config)) {
+        renderMaintenanceScreen(state.config);
+      } else {
+        clearMaintenanceChrome();
+        paintPublicShell();
+        var deep0 = readDeepPostId();
+        if (deep0) openPublicPost(deep0);
+        else if (!state.viewingPostId) renderPublicHome();
+      }
+    } else {
+      setHtml('#publicMain',
+        '<section class="hero"><div class="hero-content"><div class="badge">Đang tải…</div>' +
+        '<h1>Cổng thông tin trường học</h1><p class="dim">Đang lấy dữ liệu…</p></div></section>');
+    }
 
     function startPublic() {
       state.mode = 'public';
       api('publicBootstrap', {}).then(function (d) {
         apply(d, false);
+        savePublicCache(d);
+        if (state.mode !== 'public') return;
         if (isMaintenance(state.config)) {
           renderMaintenanceScreen(state.config);
           return;
         }
         clearMaintenanceChrome();
         paintPublicShell();
+        // Đang xem bài / deep link: không đè trang chủ
+        if (state.viewingPostId) return;
         var deepId = readDeepPostId();
         if (deepId) openPublicPost(deepId);
-        else if (!state.viewingPostId) renderPublicHome();
+        else renderPublicHome();
       }).catch(function (e) {
         console.warn(e.message);
+        if (cached) return; // đã có cache trên màn hình
         state.config = {
           schoolName: 'Cổng thông tin trường học',
           welcomeTitle: 'Cổng thông tin trường học',
