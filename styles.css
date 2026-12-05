@@ -2036,3 +2036,8 @@ body.dark-mode .post-share-btn:hover{background:#2563eb;color:#fff}
 }
 .article-summary-preview{color:var(--dim);font-size:15px;line-height:1.7}
 .post-share-btn .share-ico{display:block;pointer-events:none}
+
+
+/* Icon lucide trong badge ứng dụng */
+.badge-ico{display:inline-flex;align-items:center;justify-content:center}
+.badge-ico .menu-lucide{width:1.15em;height:1.15em;stroke:#fff;color:#fff}
