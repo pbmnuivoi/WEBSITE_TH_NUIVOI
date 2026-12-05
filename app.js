@@ -1758,20 +1758,32 @@
       var st = String(p.status || 'PUBLISHED').toUpperCase();
       return st === 'PUBLISHED' || st === '';
     });
-    // Tin mới nhất chỉ nhận bài thuộc 3 nhóm nội dung được phép:
-    // Tin tức, Thông báo, Hoạt động. Không lấy bài từ các menu/danh mục khác.
+    // Tin mới nhất: theo menu admin chọn (config.homeNewsMenus)
     function normalizeHomeCategory(value) {
       return String(value || '').toLowerCase()
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
     }
-    var allowedHomeCategories = {
-      'tin tuc': true,
-      'thong bao': true,
-      'hoat dong': true
-    };
+    function parseHomeNewsMenus(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return [];
+      try {
+        if (s.charAt(0) === '[') {
+          var arr = JSON.parse(s);
+          if (Array.isArray(arr)) return arr.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+        }
+      } catch (e) {}
+      return s.split(/\|\||\n|;/).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+    }
+    var selectedMenus = parseHomeNewsMenus(cfg.homeNewsMenus);
+    if (!selectedMenus.length) selectedMenus = ['Tin tức', 'Thông báo', 'Hoạt động'];
+    var allowedNorm = {};
+    selectedMenus.forEach(function (t) {
+      var n = normalizeHomeCategory(t);
+      if (n) allowedNorm[n] = true;
+    });
     var news = posts.filter(function (p) {
-      return !!allowedHomeCategories[normalizeHomeCategory(p.category)];
+      return !!allowedNorm[normalizeHomeCategory(p.category)];
     });
     var notices = posts.filter(function (p) {
       return normalizeHomeCategory(p.category) === 'thong bao';
@@ -3230,6 +3242,46 @@
     renumber();
   }
 
+
+  function buildHomeNewsMenuChecks(cfg) {
+    cfg = cfg || {};
+    function parseSel(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return ['Tin tức', 'Thông báo', 'Hoạt động'];
+      try {
+        if (s.charAt(0) === '[') {
+          var a = JSON.parse(s);
+          if (Array.isArray(a) && a.length) return a.map(String);
+        }
+      } catch (e) {}
+      var parts = s.split(/\|\||\n|;/).map(function (x) { return x.trim(); }).filter(Boolean);
+      return parts.length ? parts : ['Tin tức', 'Thông báo', 'Hoạt động'];
+    }
+    var selected = parseSel(cfg.homeNewsMenus);
+    var selectedMap = {};
+    selected.forEach(function (t) { selectedMap[String(t).trim().toLowerCase()] = true; });
+    var menus = (state.menus || []).filter(function (m) {
+      if (String(m.status) === 'OFF') return false;
+      if (m.menuId === 'M_HOME' || String(m.title || '').toLowerCase() === 'trang chủ') return false;
+      // Chỉ menu nội dung (không bắt buộc URL ngoài)
+      return true;
+    });
+    // sort by sortOrder
+    menus = menus.slice().sort(function (a, b) {
+      return Number(a.sortOrder || 0) - Number(b.sortOrder || 0);
+    });
+    if (!menus.length) {
+      return '<p class="dim">Chưa có menu công khai. Hãy tạo menu trước.</p>';
+    }
+    return menus.map(function (m) {
+      var title = String(m.title || '').trim();
+      if (!title) return '';
+      var on = !!selectedMap[title.toLowerCase()];
+      return '<label class="switch-row"><input type="checkbox" name="homeNewsMenu" value="' + esc(title) + '"' +
+        (on ? ' checked' : '') + '> <span>' + esc(title) + '</span></label>';
+    }).join('');
+  }
+
   function renderConfig() {
     if (!state.isAdmin) return toast('Chỉ quản trị');
     setText('#crumb', 'Cấu hình & ảnh');
@@ -3280,6 +3332,9 @@
       '<div class="form-section home-sort-section"><div class="form-section-title">Thứ tự hiển thị trang chủ</div>' +
       '<p class="config-field-help">Kéo biểu tượng ☰ để sắp xếp. Thứ tự mới sẽ được lưu cùng nút Lưu cấu hình.</p>' +
       '<div class="home-sort-list" id="homeSortList">' + buildHomeSortItems(c) + '</div></div>' +
+      '<div class="form-section"><div class="form-section-title">Tin mới nhất — chọn menu hiển thị</div>' +
+      '<p class="config-field-help">Chọn các menu công khai; bài viết thuộc đúng tên menu (danh mục) sẽ hiện ở khối Tin mới nhất trên trang chủ.</p>' +
+      '<div class="switch-grid" id="homeNewsMenuGrid">' + buildHomeNewsMenuChecks(c) + '</div></div>' +
       '<div class="form-section"><div class="form-section-title">Số lượng hiển thị</div><div class="form-grid-2">' +
       field('Số ứng dụng', 'homeAppsLimit', c.homeAppsLimit || '12', 'number') +
       field('Số ảnh gallery', 'galleryCount', String(gCount), 'number') +
@@ -3321,6 +3376,15 @@
       ['showIntro','showApps','showGallery','showNews','showNotice','showContact'].forEach(function (k) {
         config[k] = fd.get(k) ? 'true' : 'false';
       });
+      // Menu cho khối Tin mới nhất
+      var newsMenus = fd.getAll ? fd.getAll('homeNewsMenu') : [];
+      if (!newsMenus || !newsMenus.length) {
+        newsMenus = [];
+        $$('#homeNewsMenuGrid input[name="homeNewsMenu"]:checked').forEach(function (el) {
+          newsMenus.push(el.value);
+        });
+      }
+      config.homeNewsMenus = (newsMenus || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean).join('||');
       api('saveConfig', { config: config }).then(function () {
         state.config = Object.assign({}, state.config, config);
         applyLogo(); paintSide(); paintFooterExtras(state.config); toast('Đã lưu cấu hình');
