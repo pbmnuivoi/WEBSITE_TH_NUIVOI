@@ -244,6 +244,23 @@
     var n = Number(state.config && state.config[key]);
     return (isFinite(n) && n > 0) ? n : def;
   }
+
+  /** Icon ứng dụng: iconUrl là tên lucide hoặc URL ảnh */
+  function appIconHtml(a, sizeClass) {
+    var raw = String((a && a.iconUrl) || '').trim();
+    var bg = color((a && a.title) || 'A');
+    var cls = 'badge-ico' + (sizeClass ? (' ' + sizeClass) : '');
+    if (/^https?:\/\//i.test(raw)) {
+      return '<span class="' + cls + '" style="background:#fff;padding:0;overflow:hidden">' +
+        '<img src="' + esc(raw) + '" alt="" style="width:100%;height:100%;object-fit:cover"></span>';
+    }
+    if (raw && raw.indexOf(' ') < 0 && raw.length < 40) {
+      return '<span class="' + cls + '" style="background:' + bg + '">' + icon(raw) + '</span>';
+    }
+    var letter = ((a && a.title) || 'A').charAt(0).toUpperCase();
+    return '<span class="' + cls + '" style="background:' + bg + '">' + esc(letter) + '</span>';
+  }
+
   function color(seed) {
     var c = ['#1e4a8c', '#0f766e', '#b45309', '#6d28d9', '#be123c', '#0369a1', '#15803d', '#c2410c'];
     var h = 0, s = String(seed || 'A'), i;
@@ -1804,9 +1821,8 @@
     var appsShow = (state.apps || []).slice(0, maxApps);
     var appHtml = appsShow.length
       ? appsShow.map(function (a) {
-          var letter = (a.title || 'A').charAt(0).toUpperCase();
           return '<a class="card hover-lift" href="' + esc(a.url) + '" target="_blank" rel="noopener">' +
-            '<span class="badge-ico" style="background:' + color(a.title) + '">' + esc(letter) + '</span>' +
+            appIconHtml(a) +
             '<span><b>' + esc(a.title) + '</b><small>' + esc(a.category || 'Ứng dụng') + '</small></span></a>';
         }).join('')
       : '';
@@ -1920,6 +1936,7 @@
         if (p) p.classList.remove('is-loading');
       }
     });
+    renderIcons(el('publicMain'));
   }
 
   function openPublicPost(id) {
@@ -2763,7 +2780,8 @@
     loader.then(function (apps) {
       if (myToken !== sideNavToken) return;
       var rows = (apps || []).map(function (a) {
-        return '<tr><td><b>' + esc(a.title) + '</b><div class="dim" style="font-size:11px">' + esc(a.url) + '</div></td>' +
+        return '<tr><td><div style="display:flex;align-items:center;gap:10px">' + appIconHtml(a) +
+          '<div><b>' + esc(a.title) + '</b><div class="dim" style="font-size:11px">' + esc(a.url) + '</div></div></div></td>' +
           '<td class="actions"><button type="button" class="btn-sm" data-edit="' + esc(a.appId) + '">Sửa</button> ' +
           '<button type="button" class="btn-sm btn-danger" data-del="' + esc(a.appId) + '">Xóa</button></td></tr>';
       }).join('');
@@ -2773,6 +2791,7 @@
         '<div class="table-wrap"><table class="table"><thead><tr><th>Ứng dụng</th><th></th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="2">Chưa có</td></tr>') + '</tbody></table></div>' +
         '<div id="appFormBox" class="hidden" style="margin-top:14px"></div></div>');
+      renderIcons(el('workMain'));
       el('btnNewApp').onclick = function () { showAppForm(null, apps); };
       $$('#workMain [data-edit]').forEach(function (b) {
         b.onclick = function () {
@@ -2797,17 +2816,64 @@
     var box = el('appFormBox');
     if (!box) return;
     box.classList.remove('hidden');
+    var curIcon = String(app.iconUrl || 'laptop').trim();
+    if (/^https?:\/\//i.test(curIcon)) curIcon = 'laptop';
     box.innerHTML = '<form class="form" id="appForm">' +
       '<input type="hidden" name="appId" value="' + esc(app.appId || '') + '">' +
       field('Tên', 'title', app.title) + field('URL', 'url', app.url, 'url') +
       field('Nhóm', 'category', app.category || 'Chung') + field('Thứ tự', 'sortOrder', app.sortOrder || 10, 'number') +
+      '<div class="span2 icon-picker"><label for="appIconSearch">Chọn biểu tượng (giống menu)</label>' +
+      '<input id="appIconSearch" type="search" placeholder="Tìm icon: sách, lịch, người..." autocomplete="off">' +
+      '<input type="hidden" name="iconUrl" id="appIconValue" value="' + esc(curIcon) + '">' +
+      '<div class="icon-picker-preview" id="appIconPreview">' + icon(curIcon) + '<span>' + esc(curIcon) + '</span></div>' +
+      '<div class="icon-picker-grid" id="appIconGrid">' + MENU_ICON_CHOICES.map(function (name) {
+        return '<button type="button" class="icon-choice" data-icon="' + name + '" title="' + name + '">' +
+          icon(name) + '<small>' + name + '</small></button>';
+      }).join('') + '</div>' +
+      '<p class="dim" style="margin:8px 0 0;font-size:12px">Hoặc dán URL ảnh icon (tùy chọn):</p>' +
+      field('URL ảnh icon (để trống nếu dùng icon ở trên)', 'iconUrlCustom', /^https?:\/\//i.test(String(app.iconUrl || '')) ? app.iconUrl : '', 'url') +
+      '</div>' +
       '<label class="span2"><button class="btn btn-primary" type="submit">Lưu</button></label></form>';
+    renderIcons(box);
+    var iconSearch = el('appIconSearch');
+    var iconGrid = el('appIconGrid');
+    var iconValue = el('appIconValue');
+    function filterIcons() {
+      var q = String(iconSearch.value || '').toLowerCase().trim();
+      $$('.icon-choice', iconGrid).forEach(function (b) {
+        b.classList.toggle('hidden', q && b.getAttribute('data-icon').indexOf(q) < 0);
+      });
+    }
+    if (iconSearch) iconSearch.addEventListener('input', filterIcons);
+    if (iconGrid) iconGrid.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-icon]'); if (!b) return;
+      iconValue.value = b.getAttribute('data-icon');
+      var custom = el('appForm') && el('appForm').querySelector('[name="iconUrlCustom"]');
+      if (custom) custom.value = '';
+      $$('.icon-choice', iconGrid).forEach(function (x) { x.classList.toggle('selected', x === b); });
+      el('appIconPreview').innerHTML = icon(iconValue.value) + '<span>' + esc(iconValue.value) + '</span>';
+      renderIcons(el('appIconPreview'));
+    });
+    var initialChoice = $('.icon-choice[data-icon="' + curIcon + '"]', iconGrid);
+    if (initialChoice) initialChoice.classList.add('selected');
+    filterIcons();
     el('appForm').onsubmit = function (e) {
       e.preventDefault();
       var d = Object.fromEntries(new FormData(e.target));
       if (!d.appId) delete d.appId;
-      api('saveApp', d).then(function () { toast('Đã lưu'); renderAppsCrud(); })
-        .catch(function (err) { toast(err.message); });
+      var custom = String(d.iconUrlCustom || '').trim();
+      if (custom) d.iconUrl = custom;
+      else d.iconUrl = String(d.iconUrl || curIcon || 'laptop').trim();
+      delete d.iconUrlCustom;
+      api('saveApp', d).then(function () {
+        toast('Đã lưu');
+        listCache.apps = null; listCache.appsAt = 0;
+        try { localStorage.removeItem('pbm_public_bootstrap_v1'); } catch (err) {}
+        return api('bootstrap');
+      }).then(function (boot) {
+        if (boot) apply(boot, true);
+        renderAppsCrud();
+      }).catch(function (err) { toast(err.message); });
     };
   }
 
