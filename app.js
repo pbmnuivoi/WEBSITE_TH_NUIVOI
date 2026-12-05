@@ -1922,9 +1922,20 @@
       if (html) {
         html = html.replace(/<img\b[^>]*>/gi, function (tag) {
           tag = tag.replace(/src=(['"])(https?:[^'"]+)\1/i, function (_, q, u) {
+            // Không đụng link PDF / file — chỉ xử lý URL ảnh
+            if (!isImageUrl(u) && !/drive\.google|googleusercontent|thumbnail\?id=/i.test(u)) return 'src=' + q + u + q;
+            if (/\.pdf(\?|#|$)/i.test(u)) return 'src=' + q + u + q;
             return 'src=' + q + publicImgSrc(u) + q;
           });
           return tag.replace(/<img\b/i, '<img referrerpolicy="no-referrer"');
+        });
+        // Đảm bảo iframe PDF Drive không bị đổi sang lh3
+        html = html.replace(/<iframe([^>]*src=['"][^'"]*drive\.google\.com[^'"]*['"][^>]*)>/gi, function (tag) {
+          return tag.replace(/src=(['"])(https?:[^'"]+)\1/i, function (_, q, u) {
+            var id = extractDriveId(u);
+            if (id) return 'src=' + q + ('https://drive.google.com/file/d/' + id + '/preview') + q;
+            return 'src=' + q + u + q;
+          });
         });
         html = html.replace(/<div([^>]*class=["'][^"']*media-gallery[^"']*["'][^>]*)>/gi, function (full, attrs) {
           var layout = '1';
@@ -3082,9 +3093,13 @@
       d.openMode = 'SAME';
       d.parentId = d.parentId || '';
       if (!d.menuId) delete d.menuId;
-      api('saveMenu', d).then(function () {
-        toast('Đã lưu');
+      api('saveMenu', d).then(function (r) {
+        var n = r && r.postsUpdated ? Number(r.postsUpdated) : 0;
+        toast(n > 0
+          ? ('Đã lưu menu và cập nhật ' + n + ' bài sang danh mục mới (giữ nguyên file/PDF trong bài).')
+          : 'Đã lưu menu');
         listCache.menus = null; listCache.menusAt = 0;
+        try { localStorage.removeItem('pbm_public_bootstrap_v1'); } catch (e) {}
         return api('bootstrap');
       }).then(function (boot) { apply(boot, true); renderMenusCrud(); })
         .catch(function (err) { toast(err.message); });
